@@ -59,6 +59,23 @@ test("check refuses a task naming two plan items, an already delegated task, and
   await expectRejection(a.delegates.check([`Work ${PROJECT}#${foreign}`], undefined, undefined, NO_JOB), /cannot be delegated/);
 });
 
+test("a task text that names two registered tickets and says to work no Kata issue is no refusal: nothing is reserved, and its delegate binds nothing", async () => {
+  const a = lead(); const parent = await a.plan(["Build the xi widget", "Lead keeps leading"]);
+  const first = await ticketRef("Reviewed ticket one"), second = await ticketRef("Reviewed ticket two");
+  const text = `Review ${first} and ${second}.\n**Work no Kata issue.**`;
+  expect(await a.delegates.check([text], "xi-call", undefined, NO_JOB)).toEqual([{}]);
+  // The same texts without the context are refused; with it, nothing is reserved, so another call can still take the item they named.
+  const batch = ['Do "Build the xi widget" and review ' + first, "Survey the docs"];
+  await expectRejection(a.delegates.check(batch, undefined, undefined, NO_JOB), /names more than one/);
+  expect(await a.delegates.reserve(batch, "xi-batch", NO_JOB, "Every reviewer here reports only.\n`work no Kata issue`")).toBeUndefined();
+  expect((await a.delegates.check(['Complete "Build the xi widget"'], undefined, undefined, NO_JOB))[0].ref).toBe(await refOf(parent, "Build the xi widget"));
+  const delegate = a.delegate("xi");
+  await a.delegates.apply(a.started("xi", text, { call: "xi-call" }), NO_JOB);
+  expect(await delegate.assignment()).toContain("no Kata issue");
+  for (const ref of [first, second, await refOf(parent, "Build the xi widget")]) expect((await show(ref)).issue.metadata?.["omp.subagent_id"]).toBeUndefined();
+  a.delegates.release("xi-batch");
+});
+
 test("check refuses to delegate a ticket that other open plan items name, and allows it once it is the last one", async () => {
   const a = lead();
   const ref = await ticketRef("Shared ticket");

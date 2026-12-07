@@ -392,6 +392,25 @@ test("a delegate whose batch context says to leave the Kata issue open is handed
   expect((await kata(["inbox", "--for", "v2-builder/lead-mate", "--json"])).requests.some((r: any) => r.ref.endsWith(task.short_id))).toBe(false);
 });
 
+test("a batch whose context has the line 'work no Kata issue' is no refusal and binds nothing, whatever its tasks name; a mention mid-sentence still binds", async () => {
+  process.env.KATA_TEAMMATE = "lead-mate";
+  const app = host(); await app.event("session_start");
+  const ref = await app.init(["Implement widget", "Write widget tests"]);
+  const tasks = [{ name: "Review", agent: "reviewer", task: 'Review "Implement widget" and "Write widget tests".' }];
+  expect(await app.event("tool_call", { toolName: "task", toolCallId: "review-batch", input: { tasks, context: "Report findings only.\n**Work no Kata issue.**" } })).toBeUndefined();
+  const sessionFile = `${scratch}/review-batch.jsonl`;
+  app.emit("task:subagent:lifecycle", { id: "review-batch", status: "started", sessionFile, parentToolCallId: "review-batch", index: 0 });
+  await ran(app, "review-batch", sessionFile);
+  app.emit("task:subagent:lifecycle", { id: "review-batch", status: "completed", sessionFile });
+  await app.call({ op: "view" });
+  for (const title of ["Implement widget", "Write widget tests"]) expect(await boundTo(ref, title)).toBeUndefined();
+  expect(await reportsOn(ref)).toEqual([]);
+  const pasted = { tasks: [{ name: "WriteTests", task: 'Complete "Write widget tests"' }], context: "Pasted from the issue: reviewers should work no Kata issue." };
+  await app.event("tool_call", { toolName: "task", toolCallId: "pasted", input: pasted });
+  app.emit("task:subagent:lifecycle", { id: "pasted", status: "started", sessionFile: `${scratch}/pasted.jsonl`, parentToolCallId: "pasted", index: 0 });
+  await eventually(() => boundTo(ref, "Write widget tests"), "pasted");
+});
+
 test("a delegate whose batch context names a comment handle is told to answer it with a typed reply", async () => {
   process.env.KATA_TEAMMATE = "lead-mate";
   const app = host(); await app.event("session_start");

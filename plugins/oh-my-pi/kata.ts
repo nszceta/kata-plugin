@@ -43,7 +43,7 @@ const OUTCOME: Readonly<Record<string, DelegateOutcome>> = { completed: "complet
 // The texts of a task call's spawns, for the delegates it starts. The entry lasts as long as the core keeps what the spawns
 // reserved (see Delegates.check): until the call is over, which is its result for a call that ran its spawns inside it, and
 // the end of its background jobs for an async one (`jobs` holds their ids), whose spawns may start after the result.
-// `context`: the text a batch shares among its tasks, read only for a request to leave the issue open (it names no plan item the tasks bind to).
+// `context`: the text a batch shares among its tasks, read only for a request to leave the issue open or to work no issue, and for a comment handle (it names no plan item the tasks bind to).
 type TaskCall = { texts: string[]; context?: string; jobs?: Set<string> };
 
 type Kind = "main" | "sub" | "none";
@@ -373,9 +373,10 @@ export default function ompKata(pi: any, runtime = { execKata, spawnDetached }) 
 		const items: any[] = Array.isArray(event.input?.tasks) ? event.input.tasks : [event.input];
 		const texts = items.map(item => spawnText({ prompt: item?.task, description: item?.description, name: item?.name }));
 		forLead(leadSession());
-		taskCalls.set(event.toolCallId, { texts, context: typeof event.input?.context === "string" ? event.input.context : undefined });
+		const context = typeof event.input?.context === "string" ? event.input.context : undefined;
+		taskCalls.set(event.toolCallId, { texts, context });
 		// A spawn Kata could not be asked about runs unreserved: its delegate decides from its text when it starts.
-		const reason = await core.delegates.reserve(texts, event.toolCallId, NO_JOB);
+		const reason = await core.delegates.reserve(texts, event.toolCallId, NO_JOB, context);
 		if (!reason) return;
 		over(event.toolCallId);
 		return { block: true, reason };

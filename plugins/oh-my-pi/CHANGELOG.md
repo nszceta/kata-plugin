@@ -4,6 +4,13 @@ All notable changes to `@dangerboi/kata-omp` are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+#### Delegates
+
+- A subagent whose task text, or its `task` call's `context`, has a line of its own reading `work no Kata issue` runs untracked whatever it names: it is not refused for naming several items or tickets, binds nothing, posts its report on no issue (no automatic parent is made for it) and gets no untracked or failure line in the lead's `todo` result.
+  - The line counts with emphasis, quotes or a trailing full stop around it, in any case, but not inside a sentence, a `>` quote or a fenced code block, so a pasted issue body that mentions it changes nothing.
+
 ### Fixed
 
 #### Delegates

@@ -523,3 +523,44 @@ test("a blocked-item delegate whose first run left no report reports its revived
   expect((await reportsOf(ref)).map(c => c.body)).toEqual(["Report from subagent blk-quiet:\n\nRevived, and still waiting."]);
   expect(await reportsOf(parent)).toEqual([]);
 });
+
+test("a delegate whose text says to work no Kata issue reports on no issue it names and makes no automatic parent, also after a follow-up", async () => {
+  const a = lead(); await a.view();
+  const first = await ticketRef("Reviewed ticket alpha"), second = await ticketRef("Reviewed ticket beta");
+  await a.delegates.apply(a.started("no-issue", `Review ${first} and ${second}.\nWork no Kata issue.`), NO_JOB);
+  await a.delegates.apply({ type: "reported", id: "no-issue", text: "Both look fine." }, NO_JOB);
+  await a.delegates.apply({ type: "exited", id: "no-issue", outcome: "completed" }, NO_JOB);
+  // A follow-up whose text only asks for more stays on no issue.
+  await a.delegates.apply(a.started("no-issue", `Look at ${first} again.`), NO_JOB);
+  await a.delegates.apply({ type: "reported", id: "no-issue", text: "Still fine." }, NO_JOB);
+  await a.delegates.apply({ type: "exited", id: "no-issue", outcome: "completed" }, NO_JOB);
+  await a.view();
+  for (const ref of [first, second]) expect(await reportsOf(ref)).toEqual([]);
+  expect(await sessionParents("omp", a.id, true)).toEqual([]);
+  expect(savedDelegates(a.entries).map((d: any) => d.id)).not.toContain("no-issue");
+});
+
+test("a delegate that works no Kata issue is never told to the lead as untracked or failed; a plain untracked one still is", async () => {
+  const a = lead(); const parent = await a.plan(["Build the sigma widget", "Lead step"]);
+  await runs(a, "opted-out", 'Please build a sigma widget with extra layout.\n"work no Kata issue"');
+  await runs(a, "plain", "Please build a sigma widget with extra layout");
+  await a.delegates.apply(a.started("crashed", "Survey the docs.\n  WORKS NO KATA ISSUE  "), NO_JOB);
+  await a.delegates.apply({ type: "exited", id: "crashed", outcome: "failed", reason: "model refused" }, NO_JOB);
+  const result = (await a.core.todo.apply(a.ctx, "start", { task: "Lead step" }, NO_JOB)).content[0].text as string;
+  expect(result).toContain("plain ran untracked");
+  expect(result).not.toContain("opted-out");
+  expect(result).not.toContain("crashed");
+  expect(await reportsOf(parent)).toEqual([]);
+});
+
+test("a spawn reserved before the phrase in its batch context was read starts untracked and leaves its item unbound", async () => {
+  const a = lead(); const parent = await a.plan(["Build the omega widget", "Lead step"]);
+  const ref = await refOf(parent, "Build the omega widget");
+  expect((await a.delegates.check(['Complete "Build the omega widget"'], "omega-call", undefined, NO_JOB))[0].ref).toBe(ref);
+  await a.delegates.apply(a.started("omega", 'Complete "Build the omega widget"', { call: "omega-call", context: "Reviewers only.\nwork  no\tKata issue." }), NO_JOB);
+  await a.delegates.apply({ type: "reported", id: "omega", text: "Reviewed." }, NO_JOB);
+  await a.delegates.apply({ type: "exited", id: "omega", outcome: "completed" }, NO_JOB);
+  expect((await show(ref)).issue.metadata?.["omp.subagent_id"]).toBeUndefined();
+  expect(await reportsOf(parent)).toEqual([]);
+  expect(await reportsOf(ref)).toEqual([]);
+});
