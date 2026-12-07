@@ -1,4 +1,4 @@
-import { namesHandle, asksLeaveOpen, refusesLeaveOpen, ATTENTION_VALUES, CLAIM_EXPIRED, closedTaskStatus, delegateKeys, digest, handBackAttention, handBackNotice, hasLabel, heldBySession, heldMessage, isHandBackAttention, isHandBackNotice, itemTicket, META, NEEDS_REVIEW, OPEN, REPORT_HEADING, exitNoteBody, reviewLabelArgs, sessionParentKeys, swept, tasksOf, teammateOf, ownWriteLanded, type Binding, type KataIssue, type KataShow, type OwnedOptions, type Plan, type Task } from "./model";
+import { namesHandle, asksLeaveOpen, asksNoIssue, refusesLeaveOpen, ATTENTION_VALUES, CLAIM_EXPIRED, closedTaskStatus, delegateKeys, digest, handBackAttention, handBackNotice, hasLabel, heldBySession, heldMessage, isHandBackAttention, isHandBackNotice, itemTicket, META, NEEDS_REVIEW, OPEN, REPORT_HEADING, exitNoteBody, reviewLabelArgs, sessionParentKeys, swept, tasksOf, teammateOf, ownWriteLanded, type Binding, type KataIssue, type KataShow, type OwnedOptions, type Plan, type Task } from "./model";
 import { todoNoticeLine, type ToolWording } from "./wording";
 import { escapeRegExp, hasRef, qualifiedRefs, sameRef, shortIdOf, wholeRef } from "./refs";
 import { isKataCode, isUnusable, type Job, type Kata } from "./kata-cli";
@@ -61,8 +61,9 @@ type Resolved = Reservation & { wait?: true };
 const THE_TASK = "The task";
 
 // The one decision of what a spawn's text works in a plan, for check() and for a delegate that starts with nothing reserved.
-// `spawn` is how a refusal calls the spawn; its advice is in the words of the host's todo tool.
+// `spawn` is how a refusal calls the spawn; its advice is in the words of the host's todo tool. A text that asks for no issue (see asksNoIssue) works nothing, whatever it names.
 export function resolveSpawn(text: string, plan: Pick<Plan, "tasks" | "parent" | "local">, taken: ReadonlySet<string>, projects: ReadonlySet<string>, spawn: string, wording: ToolWording): Resolved {
+	if (asksNoIssue(text)) return {};
 	const { tasks: named, tickets: others } = namedTargets(plan.tasks, text, projects, plan.parent);
 	const targets = [...new Set([...named.map(t => t.ticket ?? t.ref), ...others])];
 	if (targets.length > 1) throw new Refusal(`${spawn} names more than one ticket or plan item (${targets.join(", ")}). Name one ticket per task and split the work across tasks.`, targets);
@@ -165,6 +166,9 @@ export interface DelegateRecord {
 	// The lead's text for the spawn, or the context its batch shares, names a comment handle (see namesHandle), so its brief tells it to answer with a typed reply.
 	// Set when the record is made, and by a later run whose text names one; a text that names none leaves it, and `text` is not saved.
 	citesHandle?: true;
+	// The lead's text for the spawn, or the context its batch shares, asks it to work no issue (see asksNoIssue): it stays untracked whatever it names, and its runs
+	// leave no report and no lead notice. Set when the record is made, and by a later run whose text says the phrase; `text` is not saved.
+	noIssue?: true;
 	// What the lead asked of it in a few words, when the host says (Claude Code's `description`, omp's, OpenCode's).
 	description?: string;
 	// Its line is in its automatic parent's body.
@@ -343,8 +347,9 @@ export interface Delegates {
 	// Says what each spawn of a call works (see resolve), or throws the Refusal of the first that cannot be delegated; a ticket
 	// must also be the lead's to delegate. Any other rejection (Kata unusable) is not a refusal: the spawn runs and its delegate
 	// is decided at its start. `call`: the host's id of the call. What its spawns were matched to stays reserved under it,
-	// against every other spawn, until each spawn's `started` takes its own or the host releases the call.
-	check(texts: string[], call: string | undefined, scope: Scope | undefined, within: Job): Promise<Reservation[]>;
+	// against every other spawn, until each spawn's `started` takes its own or the host releases the call. `context`: the text the call's spawns share
+	// (omp's batch `context`): one that asks for no issue reserves nothing for any of them.
+	check(texts: string[], call: string | undefined, scope: Scope | undefined, within: Job, context?: string): Promise<Reservation[]>;
 	// The call is over: what its spawns reserved and no delegate took is free again, and a check of it still running reserves nothing.
 	release(call: string): void;
 	// A delegate that began and named no plan item or ticket (see DelegateRecord `unnamed`) is told to the lead at once: the line, or undefined when it is or may be
@@ -354,7 +359,7 @@ export interface Delegates {
 	toldAtSpawn(id: string, within: Job): Promise<void>;
 	// Reads what the texts of a call's spawns work (see check) against the lead's plan: the text of the refusal that makes the
 	// call refuse its spawns, or undefined. A check that fails otherwise (Kata unusable) is logged and the spawns run unreserved.
-	reserve(texts: string[], call: string | undefined, within: Job): Promise<string | undefined>;
+	reserve(texts: string[], call: string | undefined, within: Job, context?: string): Promise<string | undefined>;
 	// The delegate ran a tool: its first blocks the rollback at exit. Later uses change nothing.
 	used(id: string, within: Job): Promise<void>;
 	// `used`, then a use after the run ended (or while its assignment failed) goes on with the record. Resolves once that retry settled.
@@ -489,7 +494,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		found.title ??= ticket.title;
 	}
 
-	async function check(texts: string[], call: string | undefined, scope: Scope = {}, within: Job): Promise<Reservation[]> {
+	async function check(texts: string[], call: string | undefined, scope: Scope = {}, within: Job, context?: string): Promise<Reservation[]> {
 		const token = Symbol(call);
 		if (call !== undefined) checks.set(call, token);
 		try {
@@ -502,7 +507,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 				const reserved: Reservation[] = [];
 				for (const [index, text] of texts.entries()) {
 					const which = `Task ${index + 1}`;
-					const found: Reservation = resolveSpawn(text, plan, held, projects, which, env.wording);
+					const found: Reservation = asksNoIssue(context) ? {} : resolveSpawn(text, plan, held, projects, which, env.wording);
 					if (found.blocked) found.blocked.workspace = src.workspace;
 					await reserve(job, found, which, src.workspace, scope.leadTeammate);
 					if (found.ref) held.add(found.ref);
@@ -532,6 +537,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 	// What a text that named no plan item or ticket is told as: undefined when it did name one, or the plan parent (a ref or its quoted title; its report goes there anyway),
 	// or the plan has no items; else the open item it resembles, if any.
 	async function unnamedBy(job: Job, r: DelegateRecord, src: Source, projects: ReadonlySet<string>): Promise<DelegateRecord["unnamed"]> {
+		if (r.noIssue) return undefined;
 		const named = namedTargets(src.tasks, r.text, projects, src.parent);
 		if (!src.tasks.length || named.tasks.length || named.tickets.length) return undefined;
 		if (src.parent && (wholeRef(src.parent).test(r.text) || await namesParentTitle(job, src, r.text))) return undefined;
@@ -551,7 +557,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		try {
 			return await env.serial(async job => {
 				const r = env.store.get(id);
-				if (!r || r.exited || r.planRef || !r.text.trim() || (r.state !== "started" && r.state !== "untracked") || r.refused) return undefined;
+				if (!r || r.noIssue || r.exited || r.planRef || !r.text.trim() || (r.state !== "started" && r.state !== "untracked") || r.refused) return undefined;
 				const own = spawnOf.get(r);
 				if (own && reservations.get(own.call)?.[own.index]?.ref) return undefined;
 				if (!r.unnamed) {
@@ -576,6 +582,8 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 	// Decides what the delegate works and writes the assignment. A delegate that names nothing, or something the rules
 	// refuse, is untracked; one that cannot be decided yet (no plan, or a local plan) stays started for a later use.
 	async function decide(job: Job, r: DelegateRecord) {
+		// A spawn that asked for no issue takes nothing.
+		if (r.noIssue) { r.state = "untracked"; return; }
 		const scope = scopeOf(r);
 		let src: Source | undefined;
 		if (!r.planRef) {
@@ -954,8 +962,9 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 	}
 
 	// A delegate that exited with no issue (untracked, or never decided) and a report leaves its run on record: a comment on the plan parent, or for
-	// a refused pi child its report on each target it named. One with no report, or refused for a conflict, leaves nothing.
+	// a refused pi child its report on each target it named. One with no report, refused for a conflict, or that asked for no issue leaves nothing.
 	async function settleUntracked(job: Job, r: DelegateRecord, exited: DelegateOutcome) {
+		if (r.noIssue) { r.state = "recorded"; save(job, r); return; }
 		const targets = r.refused?.targets ?? [];
 		if (r.report && !r.refused) await recordRun(job, r, exited);
 		else if (r.report) for (const ref of targets) await reportOn(job, r, ref, r.workspace ?? env.cwd(), `its task named ${targets.join(" and ")}, so it worked none of them as its own`);
@@ -1101,8 +1110,11 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 	type Started = Extract<DelegateEvent, { type: "started" }>;
 	function fresh(event: Started): DelegateRecord {
 		const { type: _type, call, index, untracked, context, ...fields } = event;
-		const reserved = call === undefined ? undefined : take(call, index ?? 0);
-		const r: DelegateRecord = { ...fields, ...(leavesOpen({ text: fields.text, context }) ? { leaveOpen: true } : {}), ...(namesHandle(fields.text) || namesHandle(context) ? { citesHandle: true as const } : {}), state: untracked || fields.refused || reserved?.blocked ? "untracked" : "started", planRef: reserved?.ref, ticket: !!reserved?.ticket };
+		const taken = call === undefined ? undefined : take(call, index ?? 0);
+		const noIssue = asksNoIssue(fields.text) || asksNoIssue(context);
+		// A spawn that asks for no issue drops what a check reserved for it (one that ran before the phrase was read, or without the batch context).
+		const reserved = noIssue ? undefined : taken;
+		const r: DelegateRecord = { ...fields, ...(leavesOpen({ text: fields.text, context }) ? { leaveOpen: true } : {}), ...(namesHandle(fields.text) || namesHandle(context) ? { citesHandle: true as const } : {}), ...(noIssue ? { noIssue: true as const } : {}), state: noIssue || untracked || fields.refused || reserved?.blocked ? "untracked" : "started", planRef: reserved?.ref, ticket: !!reserved?.ticket };
 		if (reserved?.blocked && !fields.refused) r.blockedOn = { ref: reserved.blocked.ref, workspace: reserved.blocked.workspace ?? fields.workspace ?? env.plan().workspace };
 		if (call !== undefined) spawnOf.set(r, { call, index: index ?? 0 });
 		return r;
@@ -1144,6 +1156,8 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		const told = leavesOpen(event) ? true : refusesOpen(event) ? undefined : r.leaveOpen;
 		if (told !== r.leaveOpen) { r.leaveOpen = told; save(job, r); }
 		if (!r.citesHandle && (namesHandle(event.text) || namesHandle(event.context))) { r.citesHandle = true; save(job, r); }
+		// A later run that asks for no issue turns a delegate that holds no issue into one that records nothing; one bound before goes on with its issue.
+		if (!r.noIssue && !r.binding && (asksNoIssue(event.text) || asksNoIssue(event.context))) { r.noIssue = true; save(job, r); }
 		if (undecided(r)) await assign(job, r);
 		else { await writeArchive(job, r); labelSession(r); }
 	}
@@ -1250,8 +1264,8 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		release: call => { reservations.delete(call); checks.delete(call); },
 		untrackedAtSpawn,
 		toldAtSpawn,
-		async reserve(texts, call, within) {
-			try { await check(texts, call, undefined, within); }
+		async reserve(texts, call, within, context) {
+			try { await check(texts, call, undefined, within, context); }
 			catch (error) {
 				if (error instanceof Refusal) return error.message;
 				env.debug(error);
@@ -1305,7 +1319,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		owes: () => unfinished().some(r => r.binding || r.reportedOn),
 		saved: () => env.store.records().flatMap(({ text: _text, ...r }): SavedDelegate[] => {
 			// An untracked line not told yet outlives a record with nothing to resume.
-			const owesLine = (!!r.unnamed && !r.unnamed.told) || (!!r.failure && !r.failure.told && !r.ranTool);
+			const owesLine = !r.noIssue && ((!!r.unnamed && !r.unnamed.told) || (!!r.failure && !r.failure.told && !r.ranTool));
 			if (!FINAL.has(r.state)) return r.binding || r.reportedOn || owesLine ? [r] : [];
 			const { report: _report, restore: _restore, error: _error, ...ended } = r;
 			return resumable(r) || owesLine ? [ended] : [];

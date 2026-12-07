@@ -2,7 +2,7 @@
 type: Reference
 title: kata-plugin glossary
 description: The terms kata-plugin uses for sessions and delegates, plans, closing, repository content and the inbox, each with the words to avoid.
-generated: { by: claude-code/claude-fable-5-2, at: "2026-12-04T07:40:38Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:32:55Z" }
 ---
 
 # kata-plugin
@@ -25,6 +25,7 @@ _Avoid_: binding, worker binding (`Binding` is the stored plan parent and worksp
 
 **Untracked delegate**:
 A delegate with no assignment, because its task named no plan task it could take and no ticket, or (a pi child) the plugin refused its assignment; the lead tracks its work. When it exits with a report, the plugin posts the report as a comment on the plan parent, with no issue and no close of its own (when its task named a blocked item, which it is not assigned, the report goes on that item's issue instead, the ticket for a ticket item); a refused pi child's report is not posted there, and goes on the tickets or plan items it named only when it named several. When its task text named nothing (naming the plan parent counts as naming something), the lead is told so, on Claude Code in the spawn's own result and elsewhere in its next todo result after the exit, and the line names the open plan item the text most resembles when the match is strong, as advice only.
+A delegate whose task text (or, on omp, its batch `context`) has a line of its own reading `work no Kata issue` is untracked whatever the text names, and records nothing: its report goes on no issue, no automatic parent is made for it, and the lead gets no line about it.
 
 **Lead notice**:
 A one-time `Kata:` line the plugin queues for the lead's next todo result, on every host, keyed so each is told once per session. A todo `view` carries and uses them up like any result (omp's native `view` too, without waiting for the mirror); the user's `/todo` does not, and a delegate never sees one. Lines a host builds itself from the plan stay that host's.

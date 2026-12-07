@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { itemTicket, type Status, type Task } from "../core/model";
+import { asksNoIssue, itemTicket, type Status, type Task } from "../core/model";
 import { TODO_WORDING } from "../core/wording";
 import { qualifiedRefs } from "../core/refs";
 import { namedTargets, namedTasks, Refusal, resolveSpawn } from "../core/delegates";
@@ -129,4 +129,20 @@ test("a task another session started is never matched to a delegate", () => {
   const tasks = [task("s#held", "Write the parser tests", "in_progress", { holder: "session-a" }), task("s#free", "Write the parser docs")];
   expect(pick(tasks, "Write the parser tests")).toBeUndefined();
   expect(pick(tasks, "Write the parser docs")).toBe("s#free");
+});
+
+test("the no-issue phrase counts only on a line of its own, in any case and emphasis, outside quotes and code", () => {
+  for (const text of ["Review the diff.\nwork no Kata issue", "Review.\n**Work no Kata issue.**", "Review.\n`work no Kata issue`", 'Review.\n"Work no Kata issue".', "Review.\n  WORKS   NO\tKATA ISSUE.  ", "Review.\n_work no Kata issue_", "work no Kata issue\nThen review the diff."])
+    expect([text, asksNoIssue(text)]).toEqual([text, true]);
+  for (const text of ["Review the diff; work no Kata issue.", "Please work no Kata issue for this one", "> work no Kata issue", "Pasted body:\n```\nwork no Kata issue\n```", "~~~md\nWork no Kata issue.\n~~~", "Work on the Kata issue.", "No Kata issue was found.", "work no Kata issue.."])
+    expect([text, asksNoIssue(text)]).toEqual([text, false]);
+  expect(asksNoIssue("Code:\n```\nx\n```\nwork no Kata issue")).toBe(true);
+});
+
+test("a spawn on no issue names nothing, so two refs are no refusal; a pasted mention mid-sentence still binds", () => {
+  const plan = [task("x#aa11", "Build the widget"), task("x#bb22", "Write the docs")];
+  const projects = new Set(["x"]);
+  expect(resolveSpawn('Do "Build the widget" and x#bb22.\nwork no Kata issue', { tasks: plan }, NONE, projects, "The task", TODO_WORDING)).toEqual({});
+  const pasted = 'Work on "Build the widget".\n\nIssue body:\n> Reviewers should work no Kata issue.\nThe reviewer said to work no Kata issue here, but that was for review.';
+  expect(resolveSpawn(pasted, { tasks: plan }, NONE, projects, "The task", TODO_WORDING)).toEqual({ ref: "x#aa11", title: "Build the widget" });
 });

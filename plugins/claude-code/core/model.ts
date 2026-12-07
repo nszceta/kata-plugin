@@ -129,6 +129,24 @@ const NEGATION = `(?:\\b\\w*n['\u2019]t|\\bnot|\\bnever|\\bcannot)(?:(?:${HARD}e
 const LEAVE_OPEN_ASKED = new RegExp(`(?<!${NEGATION})${PHRASE}`, "i"), LEAVE_OPEN_REFUSED = new RegExp(`(?<=${NEGATION})${PHRASE}`, "i");
 export const asksLeaveOpen = (text: string) => LEAVE_OPEN_ASKED.test(text);
 export const refusesLeaveOpen = (text: string) => LEAVE_OPEN_REFUSED.test(text);
+// What a lead writes on a line of its own in a delegate's task text (or the context its batch shares) to run it on no issue whatever the text names: it is
+// untracked, binds nothing, is refused for nothing it names, and leaves no report and no lead notice. The line counts once whitespace, emphasis marks
+// (`*`, `_`, backticks), surrounding quotes and one trailing full stop are taken off; any case, "works" for "work", any whitespace between the words.
+// Anchored because a lead's brief pastes issue bodies and comments verbatim: the phrase inside a sentence, a `>` quote or a fenced code block does not count,
+// since a pasted mention must never turn a real worker untracked.
+export const NO_ISSUE = "work no Kata issue";
+const NO_ISSUE_LINE = new RegExp(`^${escapeRegExp(NO_ISSUE).replace("work", "works?").replace(/ /g, "\\s+")}$`, "i");
+const MARKS = /^[\s*_`"'\u201c\u201d\u2018\u2019]+|[\s*_`"'\u201c\u201d\u2018\u2019]+$/g;
+export function asksNoIssue(text: string | undefined): boolean {
+	let fence: string | undefined;
+	for (const raw of (text ?? "").split(/\r?\n/)) {
+		const line = raw.trim(), opener = /^(`{3,}|~{3,})/.exec(line)?.[1];
+		if (opener) { if (!fence) fence = opener[0]; else if (opener[0] === fence) fence = undefined; continue; }
+		if (fence || line.startsWith(">")) continue;
+		if (NO_ISSUE_LINE.test(line.replace(MARKS, "").replace(/\.$/, "").replace(MARKS, ""))) return true;
+	}
+	return false;
+}
 // The two sentences a hand-back leaves on an issue the delegate did not close: `work.attention_msg` beside needs-human, and the `kata notify` to the lead.
 // A later close finds what the plugin wrote by matching them, so each matcher is built from its sentence.
 export const handBackAttention = (name: string, exited: string) => `Subagent ${name} ${exited} without closing its issue; review its report and verification.`;

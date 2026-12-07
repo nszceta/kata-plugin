@@ -3,7 +3,7 @@
 // change, a rule may not disappear. `bun run check:rules` (scripts/check-rules.ts) checks them; a test can use `missingRules` to check
 // that a text carries a rule without pinning its sentence.
 
-import { LEAVE_OPEN, PROOF_MIN } from "../core/model";
+import { LEAVE_OPEN, NO_ISSUE, PROOF_MIN } from "../core/model";
 
 // The hosts whose texts carry the rules. `scripts/wording-texts.ts` builds them, and check:rules fails on a name it does not build.
 const HOSTS = ["claude-code", "pi", "omp", "opencode"];
@@ -27,6 +27,8 @@ export const REQUIRED_RULES: Rule[] = [
 	{ id: "delegate-names-item", says: "a delegate's task text names its plan item, else the delegate is untracked", in: TODO, all: [near("name", "item"), /exact \w+ in quotes or its ref/i, /untracked/i] },
 	// The plugin matches this phrase in a delegate's task text, so it stays exact.
 	{ id: "leave-open-phrase", says: "the phrase that keeps a delegate's issue open", in: [...TODO, ...BINDINGS], all: [new RegExp(escape(LEAVE_OPEN))] },
+	// The plugin matches this phrase in a delegate's task text too, so it stays exact.
+	{ id: "no-issue-phrase", says: "the phrase that runs a delegate on no issue, whatever its text names", in: TODO, all: [new RegExp(escape(NO_ISSUE))] },
 	{ id: "bound-delegate-closes", says: "a bound delegate closes its own issue", in: TODO, all: [near("bound", "closes", "own issue")] },
 	{ id: "ticket-item-prefix", says: "a ticket item starts with its qualified ref; a bare id is plain text", in: TODO, all: [/`<project>#<(short_)?id>: <action>`/, near("bare id", "plain text")] },
 	{ id: "ticket-last-item", says: "a ticket closes with its last open item", in: [...TOOLS, OMP_DELEGATE], all: [near("last open item", "(closes the ticket|ticket closed)")] },

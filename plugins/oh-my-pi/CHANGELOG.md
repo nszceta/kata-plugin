@@ -12,6 +12,11 @@ All notable changes to `@dangerboi/kata-omp` are listed here. The format follows
   - Type what to work after it in your own words, such as `/kata-run the billing-hardening plan, first wave only`; bare `/kata-run` works the whole ready queue.
 - The `kata` skill tells the model how to work with Kata issues under the plugin: planning issues a run can execute, briefing a subagent on one issue or on none (`Work no Kata issue.` on a line of its own), reading a hand back, asking a human and reviewing before a close.
 
+#### Delegates
+
+- A subagent whose task text, or its `task` call's `context`, has a line of its own reading `work no Kata issue` runs untracked whatever it names: it is not refused for naming several items or tickets, binds nothing, posts its report on no issue (no automatic parent is made for it) and gets no untracked or failure line in the lead's `todo` result.
+  - The line counts with emphasis, quotes or a trailing full stop around it, in any case, but not inside a sentence, a `>` quote or a fenced code block, so a pasted issue body that mentions it changes nothing.
+
 ### Fixed
 
 #### Delegates

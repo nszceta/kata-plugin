@@ -2,7 +2,7 @@
 type: Reference
 title: Claude Code plugin settings and behavior
 description: Reference for the kata-cc Claude Code mod, covering settings, the todo tool, delegates, shell handling, Kata refs in repository content, session settling, display, the live inbox and AgentsView labels.
-generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:22:53Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:32:55Z" }
 ---
 
 # Claude Code reference
@@ -61,6 +61,8 @@ A delegate is an agent the lead starts: an `Agent` call, a Workflow agent or a t
 | A follow-up (resume) | The agent goes on with the record it has: its issue while that is open, else the plan parent its report went on. |
 
 A fork no tool call starts (`/btw`, `/fork`) is no delegation and runs as it is. A delegate's own subagents are never matched against the lead's plan. At exit the core settles each delegate as for omp: a delegate that closed its issue returns it to the lead; one that exited without running any tool is rolled back; one that ran a tool and left the issue open flags it with `needs-review` and hands it back, unless its text said "leave the Kata issue open" or "leave the Kata issues open" (it then exits normally): that hand-back keeps the comment alone. A delegate that set `needs-human` or `stuck` with its own question keeps both through the hand-back, as on omp. A delegate whose issue was handed back or settled and that acts again with no spawn between (a turn start or a tool call, as a teammate woken by a message does) is taken up as a resume is: its issue is assigned to it again, and its next turn end is settled and reported. A closed issue is not reopened. See the [limits](../explanation/limits.md#claude-code) for the delegates the mod cannot see.
+
+An `Agent` call whose prompt has a line of its own reading `work no Kata issue` runs untracked whatever it names (it counts with emphasis, backticks, quotes or one trailing full stop around it, in any case (`works` too), but not inside a sentence, in a `>` quote or in a fenced code block, so a brief that pastes an issue body mentioning it binds as usual): it is never refused for naming several items, binds nothing, posts its report on no issue (no automatic parent is made for it), and neither the call's result nor the lead's next `todo` result says it ran untracked or failed.
 A lead's `kata claim` that did not bind (piped, chained with `;`, or timed out or hit a daemon error) is adopted as the plan parent when an untracked agent needs one and the plan has none, if Kata shows the issue open and owned by the session's actor and teammate (refused when `KATA_TEAMMATE` is set and the claim carried none); the agent's report then lands on it and no automatic parent is made. The claim's own `Bash` result carries one `Kata:` line as hidden context saying it did not bind, why, and the fix (`todo init` with `ref`, or the bare `kata claim`); a later `todo` result does not repeat it. An automatic parent with no tasks shows `Kata parent <ref>: no tasks.` with how to move the plan: `todo init` with `ref`.
 
 

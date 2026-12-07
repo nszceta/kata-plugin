@@ -2,7 +2,7 @@
 type: Reference
 title: Pi extension settings and behavior
 description: Reference for the pi Kata extension, covering its package and entry point, what it does on each pi event, the /todo and /kata commands, the guard on Kata refs in repository content and AgentsView labels.
-generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:22:53Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:32:55Z" }
 ---
 
 # Pi reference
@@ -65,6 +65,7 @@ With [pi-subagents](https://github.com/nicobailon/pi-subagents) (0.90.0 tested),
 - The lead registers the plugin as a required child extension (`pi-subagents/required-child-extensions`, found next to the plugin or under `$PI_CODING_AGENT_DIR/npm`), so every child it starts, foreground or background, loads the plugin. The registration ends with the lead's session.
 - On each `subagent` call the lead puts its parent marker into `options.extensionBindings["kata-pi/1"]` (in `args.options` when the call's fields are in `args`), and creates the plan's automatic parent first when it has none. A management call (`action`) is left alone.
 - Each child, foreground or background, binds itself as a child started from a shell does: its own issue (or the untracked rules), assignment, teammate, report, and hand-back when its session ends.
+- A child whose task has a line of its own reading `work no Kata issue` runs untracked whatever it names (it counts with emphasis, backticks, quotes or one trailing full stop around it, in any case (`works` too), but not inside a sentence, in a `>` quote or in a fenced code block, so a brief that pastes an issue body mentioning it binds as usual): it is never refused for naming several items, binds nothing, posts its report on no issue and gets no untracked or failure line in the lead's `todo` result.
 - A child that shares its process with the lead or with other children (a foreground child, or a background runner) keeps its teammate, inbox address, ref and transcript pair in its own instance and writes no process environment. Its Kata calls carry them, and every shell command it runs starts with exports of its own teammate, inbox address, transcript pair and parent marker (and unsets the lead's `KATA_REF` and bindings), so a script or `pi` that command starts acts as that child.
 - The lead reserves the tasks of a `subagent` call (a single task, or a parallel workflow's tasks) and of each `subagent_launch`, and refuses one that names a plan item or ticket another run holds. The reservation lasts while the call runs; each child then checks again when it joins. A script workflow's tasks are checked when each child launches.
 

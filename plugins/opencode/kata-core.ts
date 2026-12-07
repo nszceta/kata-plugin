@@ -2980,14 +2980,15 @@ function buildCore(host: CoreHost, options: CoreOptions, newSession: () => void,
 	}
 
 	// One line per delegate of this lead that failed before it ran a tool or answered (so it left no comment and has no finding), told once; `failure.told` goes into the lead's snapshot.
+	// A delegate whose spawn asked for no issue is not told.
 	function failureNotices(ctx: HostContext): TodoNotice[] {
-		return tellOnce(ctx, r => r.exited === "failed" && !r.ranTool ? r.failure : undefined, (r, f) => ({ kind: "delegate-failed", name: nameOf(r), reason: f.reason }));
+		return tellOnce(ctx, r => r.exited === "failed" && !r.ranTool && !r.noIssue ? r.failure : undefined, (r, f) => ({ kind: "delegate-failed", name: nameOf(r), reason: f.reason }));
 	}
 
 	// One line per delegate of this lead that ran untracked (its text named no plan item or ticket) and exited, told once; `unnamed.told` goes into the lead's snapshot.
-	// The item it resembles is named only while it is still open; otherwise the line is the generic one.
+	// The item it resembles is named only while it is still open; otherwise the line is the generic one. A delegate whose spawn asked for no issue is not told.
 	function untrackedNotices(ctx: HostContext): TodoNotice[] {
-		return tellOnce(ctx, r => r.exited && isUntracked(r) ? r.unnamed : undefined, (r, u) => {
+		return tellOnce(ctx, r => r.exited && isUntracked(r) && !r.noIssue ? r.unnamed : undefined, (r, u) => {
 			const match = u.match && resemblanceOpen(state.plan.tasks, u.match) ? u.match : undefined;
 			return { kind: "untracked", name: nameOf(r), ...(match ? { title: match.title, ...(match.ref ? { ref: match.ref } : {}) } : {}) };
 		});

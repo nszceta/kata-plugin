@@ -4,6 +4,13 @@ All notable changes to the `kata-cc` Claude Code plugin are listed here. The for
 
 ## [Unreleased]
 
+### Added
+
+#### Delegates
+
+- An `Agent` call whose prompt has a line of its own reading `work no Kata issue` runs untracked whatever it names: it is not refused for naming several items or tickets, binds nothing, posts its report on no issue (no automatic parent is made for it), and neither the call's result nor the lead's `todo` result says it ran untracked or failed.
+  - The line counts with emphasis, quotes or a trailing full stop around it, in any case, but not inside a sentence, a `>` quote or a fenced code block, so a pasted issue body that mentions it changes nothing.
+
 ### Changed
 
 #### Delegates
