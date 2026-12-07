@@ -1,8 +1,8 @@
 ---
 type: Guide
 title: Developing kata-plugin
-description: How to work on kata-plugin, covering isolated test runs, the wording budget and required-rules checks, the source layout and vendored core, smoke tests against real omp, OpenCode and Claude Code, frontmatter for docs and skills, the changelog and releases.
-generated: { by: omp/claude-opus-5-5, at: "2026-12-04T16:40:00Z" }
+description: How to work on kata-plugin, covering isolated test runs, the wording budget and required-rules checks, the source layout and vendored core, smoke tests against real omp, OpenCode and Claude Code, frontmatter for docs, skills and commands, the changelog and releases.
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:34:42Z" }
 ---
 
 # Development
@@ -164,6 +164,19 @@ metadata:
 ```
 
 `metadata.status` is `draft`, `stable` or `deprecated`, and is always written. A change to any file in the skill's folder sets `metadata.generated` again.
+
+A command a plugin ships (`plugins/*/commands/<name>.md`) keeps the keys its host reads, `description` and an optional `argument-hint` (quoted, since a bracketed value is a YAML list), and puts the rest under `metadata` the same way, with `type: Command` and no `title`:
+
+```yaml
+---
+description: What the command does.
+argument-hint: "[what to work]"
+metadata:
+  type: Command
+  status: stable
+  generated: { by: claude-code/claude-fable-5-2, at: "2026-12-04T08:00:00Z" }
+---
+```
 
 `bun run check:docs` checks every Markdown file git tracks against these rules, including that a title does not repeat its page's H1. The `typecheck and vendored copies` job runs it on every pull request.
 

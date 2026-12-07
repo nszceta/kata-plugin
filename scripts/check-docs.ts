@@ -65,14 +65,27 @@ function checkPage(path: string, data: Record<string, unknown>, raw: string, bod
 	checkGenerated(data.generated, raw, problems);
 }
 
-function checkSkill(data: Record<string, unknown>, raw: string, problems: string[]): void {
-	if (Object.keys(data).slice(0, 2).join() !== "name,description") problems.push("name and description must come first");
+// A shipped SKILL.md or command keeps its host's keys at the top and the page keys under `metadata`, with no title.
+function checkMetadata(data: Record<string, unknown>, type: string, raw: string, problems: string[]): void {
 	const metadata = data.metadata as Record<string, unknown> | undefined;
 	if (typeof metadata !== "object" || metadata === null) return void problems.push("metadata must hold type, status and generated");
-	if (metadata.type !== "Skill") problems.push("metadata.type must be Skill");
+	if (metadata.type !== type) problems.push(`metadata.type must be ${type}`);
 	if (!["draft", "stable", "deprecated"].includes(metadata.status as string)) problems.push("metadata.status must be draft, stable or deprecated");
-	if ("title" in data || "title" in metadata) problems.push("a SKILL.md takes no title");
+	if ("title" in data || "title" in metadata) problems.push(`a ${type.toLowerCase()} takes no title`);
 	checkGenerated(metadata.generated, raw, problems);
+}
+
+function checkSkill(data: Record<string, unknown>, raw: string, problems: string[]): void {
+	if (Object.keys(data).slice(0, 2).join() !== "name,description") problems.push("name and description must come first");
+	checkMetadata(data, "Skill", raw, problems);
+}
+
+function checkCommand(data: Record<string, unknown>, raw: string, problems: string[]): void {
+	const keys = Object.keys(data).join();
+	if (keys !== "description,metadata" && keys !== "description,argument-hint,metadata") problems.push(`keys must be description, an optional argument-hint, then metadata, found ${keys || "none"}`);
+	if (typeof data.description !== "string" || !data.description) problems.push("description must be a non-empty string");
+	if ("argument-hint" in data && typeof data["argument-hint"] !== "string") problems.push("argument-hint must be a string: quote a value in brackets");
+	checkMetadata(data, "Command", raw, problems);
 }
 
 const failures: string[] = [];
@@ -92,6 +105,7 @@ for (const path of files.filter(needsFrontmatter)) {
 		if (data !== undefined) {
 			if (typeof data !== "object" || data === null || Array.isArray(data)) problems.push("frontmatter must be a YAML mapping");
 			else if (basename(path) === "SKILL.md") checkSkill(data as Record<string, unknown>, parts.raw, problems);
+			else if (/^plugins\/[^/]+\/commands\/[^/]+\.md$/.test(path)) checkCommand(data as Record<string, unknown>, parts.raw, problems);
 			else checkPage(path, data as Record<string, unknown>, parts.raw, parts.body, problems);
 		}
 	}

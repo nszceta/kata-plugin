@@ -4,6 +4,14 @@ All notable changes to `@dangerboi/kata-omp` are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+#### Plans
+
+- The `/kata-run` command works a Kata ready queue: one task branch, worktree and `task` subagent per issue, an independent review before each close, and one local integration branch that you decide about at the end.
+  - Type what to work after it in your own words, such as `/kata-run the billing-hardening plan, first wave only`; bare `/kata-run` works the whole ready queue.
+- The `kata` skill tells the model how to work with Kata issues under the plugin: planning issues a run can execute, briefing a subagent on one issue or on none (`Work no Kata issue.` on a line of its own), reading a hand back, asking a human and reviewing before a close.
+
 ### Fixed
 
 #### Delegates

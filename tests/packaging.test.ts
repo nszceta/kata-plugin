@@ -100,7 +100,7 @@ for (const plugin of ["pi", "oh-my-pi", "opencode"]) {
     // npm 11 prints an array of packs, npm 12 an object keyed by package name.
     const packed = JSON.parse(out.slice(out.search(/^[[{]/m)));
     const files = (Array.isArray(packed) ? packed[0] : Object.values<{ files: { path: string }[] }>(packed)[0]).files.map((f: { path: string }) => f.path);
-    expect(files).toEqual(expect.arrayContaining(["LICENSE", "CHANGELOG.md", "README.md", "package.json"]));
+    expect(files).toEqual(expect.arrayContaining(["LICENSE", "CHANGELOG.md", "README.md", "package.json", ...(plugin === "oh-my-pi" ? ["skills/kata/SKILL.md", "commands/kata-run.md"] : [])]));
     // Every module the entry reaches ships: the tarball holds each .ts file the folder has.
     for (const file of readdirSync(dir).filter(name => name.endsWith(".ts"))) expect(files).toContain(file);
     expect(existsSync(path.join(dir, "LICENSE"))).toBe(false);

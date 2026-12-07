@@ -1,8 +1,8 @@
 ---
 type: Reference
 title: Oh-my-pi plugin settings and behavior
-description: Reference for the oh-my-pi Kata plugin, covering settings, the Kata todo backend, delegates, ticket items, claim detection, behavior when Kata is unreachable, hooks, the inbox and AgentsView labels.
-generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:22:53Z" }
+description: Reference for the oh-my-pi Kata plugin, covering settings, the Kata todo backend, delegates, the /kata-run command and kata skill, ticket items, claim detection, behavior when Kata is unreachable, hooks, the inbox and AgentsView labels.
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:34:42Z" }
 ---
 
 # Oh-my-pi reference
@@ -95,6 +95,13 @@ A delegation gets a Kata issue to work only when it names a plan item or a ticke
 What a `task` call's spawns named stays reserved until each subagent starts or the call is over: at its result, or for a background call once its jobs stop running. A background subagent that starts after the call returned therefore still gets the plan item or ticket its spawn named, and a second call naming it meanwhile is refused. omp reports every later turn of the same subagent (a revival, or its answer to a message) as a new start; the plugin keeps it on its record. A subagent that had an issue reports on that issue again: an open one is assigned to it again, a closed one is never reopened and nothing more is posted on it. An untracked subagent's later report goes on the plan parent its first run used (or on the blocked item's issue, when its first run named one). A subagent whose earlier run left nothing in Kata starts over.
 
 The lead's subagent records are saved in its session file, so a resumed session takes them back. The plugin's saved state (`io.kata.omp.state`, appended after each change) holds the plan and the subagents that have not finished. A finished subagent the lead can still continue (one with an issue, a report target or a blocked item, or with a line the lead is still owed) is saved once in its own entry, `io.kata.omp.finished.<id>`, and again only when its own record changes or after a `/tree` back to before that entry; one that stops being saved gets an entry that says so. A session saved by an earlier version resumes with the finished subagents its saved state held. An earlier version of the plugin resuming a session this version saved does not see them: a later run of such a subagent is tracked as a new spawn, not on the issue or report target its earlier run had.
+
+## The /kata-run command and the kata skill
+
+The plugin ships a skill and a command at its root, which omp discovers with the plugin.
+
+- [`kata`](../../plugins/oh-my-pi/skills/kata/SKILL.md) is a skill: how a lead works with Kata issues through this plugin (what a subagent's binding and hand back do, worker briefs and briefs that start with the line `Work no Kata issue.`, reading an issue's state, asking a human, reviewing before close) and how to plan issues a run can execute. omp loads it when a task matches it.
+- [`/kata-run`](../../plugins/oh-my-pi/commands/kata-run.md) is a command: it works the ready queue with one task branch, worktree and subagent per issue, an independent review gate before each close, and one local integration branch, then asks what to do with that branch. It takes free text, which the model reads for the project, the plan (matched against `kata labels`), the scope and any other constraint, such as `/kata-run the billing-hardening plan, first wave only`; bare `/kata-run` works the whole queue. It starts by reading the `kata` skill. A command is expanded only when the user types it, so its text never reaches a subagent.
 
 ## Ticket items
 

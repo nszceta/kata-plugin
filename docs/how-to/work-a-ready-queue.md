@@ -2,12 +2,14 @@
 type: Guide
 title: Work a Kata ready queue under the plugin
 description: What the plugin adds when a lead works through kata ready, such as skipping plan tasks and automatic parents, leaving held tasks alone and resuming a delegate's hand-back.
-generated: { by: claude-code/claude-fable-5-2, at: "2026-12-04T07:40:38Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:34:42Z" }
 ---
 
 # Work a ready queue under the plugin
 
 This page covers only what the plugin adds when a lead works through `kata ready`.
+
+On omp, `/kata-run` works the queue this way for you, with a task branch and subagent per issue and a review gate before each close ([oh-my-pi reference](../reference/oh-my-pi.md#the-kata-run-command-and-the-kata-skill)).
 
 How the plugin binds and settles delegates is in the [oh-my-pi](../reference/oh-my-pi.md#delegates), [pi](../reference/pi.md), [OpenCode](../reference/opencode.md#delegates) and [Claude Code](../reference/claude-code.md#delegates) references.
 
