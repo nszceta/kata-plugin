@@ -22,6 +22,21 @@ const bin = path.join(root, "bin");
 mkdirSync(bin);
 symlinkSync(binary, path.join(bin, "kata"));
 env.PATH = `${bin}${path.delimiter}${env.PATH ?? ""}`;
+// On WSL, the Windows directories that interop appends to PATH (the drives under /mnt, or wsl.conf's automount root)
+// sit on a 9p mount. Every `kata` start looks for a clipboard program on PATH, and those lookups took 170 ms of each
+// 180 ms `kata --version` (2026-12-07, 48 Windows entries): test files then hit the 15 s per-test cap. No test needs a
+// Windows program, so they are dropped.
+const wslDrives = (() => {
+  if (!process.env.WSL_DISTRO_NAME && !existsSync("/proc/sys/fs/binfmt_misc/WSLInterop")) return undefined;
+  let mountRoot = "/mnt/";
+  try {
+    const automount = /^\s*\[automount\]([^[]*)/m.exec(readFileSync("/etc/wsl.conf", "utf8"))?.[1] ?? "";
+    const configured = /^\s*root\s*=\s*"?([^"\s#]+)"?/m.exec(automount)?.[1];
+    if (configured) mountRoot = configured.endsWith("/") ? configured : `${configured}/`;
+  } catch { /* no wsl.conf: the default root */ }
+  return (dir: string) => dir.startsWith(mountRoot) && /^[a-z](\/|$)/i.test(dir.slice(mountRoot.length));
+})();
+if (wslDrives) env.PATH = env.PATH.split(path.delimiter).filter(dir => !wslDrives(dir)).join(path.delimiter);
 // The tests' own user home. A Kata daemon turns on search by meaning when the user home records that choice
 // (~/.kenn/embeddings/search-by-meaning), and then embeds every issue a test writes through the shared embeddings
 // server: on a developer machine that took about two CPUs per test file. The developer's other user settings in HOME
