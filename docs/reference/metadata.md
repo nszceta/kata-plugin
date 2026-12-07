@@ -2,7 +2,7 @@
 type: Reference
 title: Kata metadata keys and labels the plugins write
 description: The Kata metadata keys and labels the plugins write to describe observed execution and plan state, and what each one means.
-generated: { by: claude-code/claude-fable-5-2, at: "2026-12-04T07:40:38Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:22:53Z" }
 ---
 
 # Metadata and labels
@@ -23,7 +23,7 @@ These keys describe observed execution and plan state. `work.*` belongs to the c
 | `todo.phase`, `todo.status`, `todo.removed` | Phase and plan state: pending, in_progress, blocked, completed, or abandoned. `todo.removed` is a separate boolean. |
 | `todo.session` | The lead session that created the plan task, then the one that last started or blocked it (its holder). While the task is open and in progress or blocked, only that session (or a fork of it) may change it, until it releases the task, a fork that replaces it in the same process inherits it, or another lead takes it over. |
 | (none) | An item naming a ticket (`<project>#<short_id>: <action>`) writes only `todo.status`, `work.attention` and `work.attention_msg` on that ticket, never `todo.phase`. The item-to-ticket record is kept in the session snapshot, not in Kata. |
-| `work.attention`, `work.attention_msg`, `work.attention_session` | Guarded attention state where the adapter owns that transition. A block that cites a PR sets `needs-human` and `Waiting on review of <url>`. |
+| `work.attention`, `work.attention_msg`, `work.attention_session` | Guarded attention state where the adapter owns that transition. A block that cites a PR sets `needs-human` and `Waiting on review of <url>`. A delegate's hand-back sets `needs-human` and a message saying it did not close its issue, unless the delegate set `needs-human` or `stuck` with its own message, which stays; a flag it set without one keeps its value and gets the hand-back's message. |
 | `work.pr_url` | The PR a task is parked on, written by a block with `pr:<url>` on pi, Claude Code and OpenCode (on a ticket item, on its ticket). It stays after an unblock or a close. A task counts as parked on it only while it is blocked with `work.attention=needs-human`; omp's agent writes it with `kata meta set` itself. |
 
 Labels `omp-session`, `pi-session`, `opencode-session` and `claude-session` identify automatic parents. `kata-plan` marks every plan task the plugin creates (a ticket item's ticket and the automatic parent never get it), so `kata ready --unowned --no-label kata-plan` leaves plan tasks out of a ready queue; a task an earlier version made gets it when the plugin creates it again. A plan task of a later phase is blocked (`kata create --blocked-by`, no metadata key) by every open plain task of the nearest earlier phase that has one, so `kata ready` lists it once that phase is closed or dropped; a task in the first phase, a flat plan and a ticket item have no such links, and the links are written when the task is created only. `needs-review` marks unverified work or rejected automatic closure. The automatic marker must be boolean `true`, not the string `"true"`. A legacy mission issue's marker is the string `"true"`.

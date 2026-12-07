@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { NO_JOB } from "../core/kata-cli";
+import { CLAIM_EXPIRED } from "../core/model";
 import { findingHandle } from "../core/delegates";
 import { EVIDENCE, expectRejection, finishes, holdKata, MESSAGE } from "./kata-fixture";
 import { delegatesFixture } from "./delegates-fixture";
 
 // Delegate settle: handing back, rolling back, failed assignments, closed issues, and forks that share a delegate name.
-const { kata, show, deleteIssue, labels, fault, lead, LEAD, taskOf, refOf, closeByDelegate, expectRolledBack, savedDelegates, withSnapshot, resume } = delegatesFixture();
+const { kata, show, commentsOf, deleteIssue, labels, fault, lead, LEAD, taskOf, refOf, closeByDelegate, expectRolledBack, savedDelegates, withSnapshot, resume, requestsFor } = delegatesFixture();
 
 for (const outcome of ["completed", "aborted"] as const) test(`a delegate that ran a tool and exits ${outcome} with its issue open hands it back: comment, needs-human, needs-review, task back to the lead`, async () => {
   const a = lead(); const parent = await a.plan(["Build the gamma widget", "Lead step"]);
@@ -20,6 +21,89 @@ for (const outcome of ["completed", "aborted"] as const) test(`a delegate that r
   expect(view.issue.metadata["omp.subagent_id"]).toBeUndefined();
   expect(JSON.stringify(view)).toContain(`${outcome} without closing its Kata issue`);
   expect(await a.delegated("Build the gamma widget")).toBe(false);
+});
+
+// A delegate that flags its issue and exits with it open: `flag` and `message` are what it wrote while it ran (no message: none written).
+const exitsFlagged = async (a: ReturnType<typeof lead>, name: string, text: string, outcome: "completed" | "failed", flag: string, message?: string) => {
+  const parent = await a.plan([text, "Lead step"]);
+  const ref = await refOf(parent, text);
+  await a.delegates.apply(a.started(name, text), NO_JOB);
+  await a.delegates.apply({ type: "ranTool", id: name }, NO_JOB);
+  await kata(["meta", "set", ref, "work.attention", flag, "--json"]);
+  if (message !== undefined) await kata(["meta", "set", ref, "work.attention_msg", message, "--json"]);
+  await a.delegates.apply({ type: "exited", id: name, outcome }, NO_JOB);
+  return ref;
+};
+const expectLoud = async (ref: string) => {
+  const view = await show(ref);
+  expect(labels(view)).toContain("needs-review");
+  expect(view.issue.metadata.teammate).toBe(LEAD);
+  expect((await commentsOf(ref)).join("\n")).toContain("without closing its Kata issue");
+  expect(await requestsFor(ref)).toBeGreaterThan(0);
+  return view.issue.metadata;
+};
+
+test("a delegate's own question survives a loud hand back of a completed run, with the label, exit note and inbox notice still sent", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask1", "Build the ask1 widget", "completed", "needs-human", "Which database should the ask1 cache use?");
+  expect(await expectLoud(ref)).toMatchObject({ "work.attention": "needs-human", "work.attention_msg": "Which database should the ask1 cache use?" });
+});
+
+test("a delegate's own stuck question survives a loud hand back of a failed run told to leave the issue open", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask2", "Build the ask2 widget. Leave the Kata issue open.", "failed", "stuck", "The ask2 build needs a token I do not have.");
+  expect(await expectLoud(ref)).toMatchObject({ "work.attention": "stuck", "work.attention_msg": "The ask2 build needs a token I do not have." });
+});
+
+test("a delegate that flags its issue stuck with no message keeps the flag and gets the hand-back sentence", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask3", "Build the ask3 widget", "completed", "stuck");
+  const meta = await expectLoud(ref);
+  expect(meta["work.attention"]).toBe("stuck");
+  expect(meta["work.attention_msg"]).toContain("ask3 completed without closing its issue");
+});
+
+test("the claim-expiry sweep's message is no question of the delegate's: the hand back replaces it", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask4", "Build the ask4 widget", "completed", "needs-human", CLAIM_EXPIRED);
+  const meta = await expectLoud(ref);
+  expect(meta["work.attention"]).toBe("needs-human");
+  expect(meta["work.attention_msg"]).toContain("ask4 completed without closing its issue");
+});
+
+test("a message the issue already had at assignment is replaced by the hand-back sentence", async () => {
+  const a = lead(); const parent = await a.plan(["Build the ask5 widget", "Lead step"]);
+  const ref = await refOf(parent, "Build the ask5 widget");
+  await kata(["meta", "set", ref, "work.attention_msg", "An earlier note on ask5.", "--json"]);
+  await a.delegates.apply(a.started("ask5", "Build the ask5 widget"), NO_JOB);
+  await a.delegates.apply({ type: "ranTool", id: "ask5" }, NO_JOB);
+  await kata(["meta", "set", ref, "work.attention", "needs-human", "--json"]);
+  await a.delegates.apply({ type: "exited", id: "ask5", outcome: "completed" }, NO_JOB);
+  const meta = await expectLoud(ref);
+  expect(meta["work.attention"]).toBe("needs-human");
+  expect(meta["work.attention_msg"]).toContain("ask5 completed without closing its issue");
+});
+
+test("a follow-up on a hand back that kept the delegate's question clears the label and notify but keeps the question's message", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask6", "Build the ask6 widget", "completed", "needs-human", "Should ask6 keep the old API?");
+  await a.delegates.apply(a.started("ask6", "Build the ask6 widget"), NO_JOB);
+  await a.delegates.apply({ type: "ranTool", id: "ask6" }, NO_JOB);
+  const view = await show(ref);
+  expect(labels(view)).not.toContain("needs-review");
+  expect(Object.keys(view.issue.metadata).filter(k => k.startsWith("notify."))).toEqual([]);
+  // Every assignment sets the flag back to ok: the delegate works the issue again.
+  expect(view.issue.metadata).toMatchObject({ "work.attention": "ok", "work.attention_msg": "Should ask6 keep the old API?" });
+});
+
+test("a quiet hand back leaves the delegate's question as it is and raises nothing", async () => {
+  const a = lead();
+  const ref = await exitsFlagged(a, "ask7", "Build the ask7 widget. Leave the Kata issue open.", "completed", "needs-human", "Is ask7 ready to merge?");
+  const view = await show(ref);
+  expect(labels(view)).not.toContain("needs-review");
+  expect(await requestsFor(ref)).toBe(0);
+  expect((await commentsOf(ref)).join("\n")).not.toContain("without closing its Kata issue");
+  expect(view.issue.metadata).toMatchObject({ teammate: LEAD, "work.attention": "needs-human", "work.attention_msg": "Is ask7 ready to merge?" });
 });
 
 test("a follow-up on a handed-back issue clears the flag, its message, the label and the notify when the label write moves the revision", async () => {

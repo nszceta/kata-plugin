@@ -13,6 +13,10 @@ All notable changes to `@dangerboi/kata-pi` are listed here. The format follows 
 
 ### Fixed
 
+#### Delegates
+
+- A child that set `work.attention` to `needs-human` or `stuck` with its own question and exited without closing its issue keeps that question when it is handed back. Before, the hand back replaced it with its own message. The `needs-review` label, the comment and the lead's inbox request still go out.
+
 #### Inbox and attention
 
 - The live inbox starts on Kata releases after 0.24.0, which answer a read past the newest event with a reset instead of an empty page. Before, it could fail to start once Kata held 1000 or more events.

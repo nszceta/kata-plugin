@@ -21,6 +21,7 @@ All notable changes to `@dangerboi/kata-opencode` are listed here. The format fo
 - An archived or deleted lead that still owes work asks OpenCode whether its session ended once per burst of changes its subagents make, such as a run settling, instead of once per saved entry and again after each end of its own.
   - When OpenCode cannot answer, a change saved while it was asked, or any later one, asks again; a question left unanswered for 10 seconds counts as not answered.
   - A server shutdown waits for a question still out, up to those 10 seconds.
+- A `subagent` delegate that set `work.attention` to `needs-human` or `stuck` with its own question and exited without closing its issue keeps that question when it is handed back. Before, the hand back replaced it with its own message. The `needs-review` label, the comment and the lead's inbox request still go out.
 
 #### Repository content
 

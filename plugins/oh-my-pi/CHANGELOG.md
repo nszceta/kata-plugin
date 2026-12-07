@@ -13,6 +13,7 @@ All notable changes to `@dangerboi/kata-omp` are listed here. The format follows
   - Each finished subagent is now saved once in its own entry, and again only when its own record changes or after a `/tree` back to before that entry.
   - Sessions saved by earlier versions resume as before.
   - An earlier version of the plugin that resumes a session saved this way does not see its finished subagents: a later run of one is tracked as a new spawn.
+- A `task` subagent that set `work.attention` to `needs-human` or `stuck` with its own question and exited without closing its issue keeps that question when it is handed back. Before, the hand back replaced it with its own message. The `needs-review` label, the comment and the lead's inbox request still go out.
 
 #### Inbox and attention
 
