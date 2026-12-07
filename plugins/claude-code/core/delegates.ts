@@ -1,5 +1,5 @@
 // Generated from core/delegates.ts; edit there.
-import { namesHandle, asksLeaveOpen, refusesLeaveOpen, ATTENTION_VALUES, closedTaskStatus, delegateKeys, digest, handBackAttention, handBackNotice, hasLabel, heldBySession, heldMessage, isHandBackAttention, isHandBackNotice, itemTicket, META, NEEDS_REVIEW, OPEN, REPORT_HEADING, exitNoteBody, reviewLabelArgs, sessionParentKeys, swept, tasksOf, teammateOf, ownWriteLanded, type Binding, type KataIssue, type KataShow, type OwnedOptions, type Plan, type Task } from "./model";
+import { namesHandle, asksLeaveOpen, refusesLeaveOpen, ATTENTION_VALUES, CLAIM_EXPIRED, closedTaskStatus, delegateKeys, digest, handBackAttention, handBackNotice, hasLabel, heldBySession, heldMessage, isHandBackAttention, isHandBackNotice, itemTicket, META, NEEDS_REVIEW, OPEN, REPORT_HEADING, exitNoteBody, reviewLabelArgs, sessionParentKeys, swept, tasksOf, teammateOf, ownWriteLanded, type Binding, type KataIssue, type KataShow, type OwnedOptions, type Plan, type Task } from "./model";
 import { todoNoticeLine, type ToolWording } from "./wording";
 import { escapeRegExp, hasRef, qualifiedRefs, sameRef, shortIdOf, wholeRef } from "./refs";
 import { isKataCode, isUnusable, type Job, type Kata } from "./kata-cli";
@@ -1056,12 +1056,22 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 		// The note's key repeats for an exit of the same kind after a follow-up: Kata has that note, which answered the report before, so it stays the one.
 		if (!quiet) await exitNote(job, r, ref, cwd);
 		const decision = quiet ? undefined : await claimForSettle(job, ref, cwd, issue, r.teammate);
-		if (decision) {
-			const flagged = await env.work(job, ref, META.attention, "needs-human", cwd, decision);
-			await env.work(job, ref, META.attentionMsg, handBackAttention(nameOf(r), r.exited!), cwd, flagged);
-		}
+		if (decision) await raiseHandBack(job, r, ref, cwd, decision);
 		await handBack(job, r, ref, cwd, quiet);
 		r.state = "handed-back"; save(job, r);
+	}
+
+	// A loud hand back flags the issue for the lead: needs-human and the hand-back sentence. A delegate that flagged it itself (needs-human or
+	// stuck) keeps its flag, and keeps its message when that is its own question: not a hand-back sentence, not the claim-expiry sweep's, and
+	// not the message the issue had at assignment. A follow-up's `clearHandBack` clears only a hand-back sentence, so a kept question's message stays
+	// (its assignment sets the flag to ok, as every assignment does). `rollback` never runs here: it is for a delegate that ran no tool.
+	async function raiseHandBack(job: Job, r: DelegateRecord, ref: string, cwd: string, issue: KataIssue) {
+		const meta = issue.metadata ?? {}, flag = meta[META.attention], message = meta[META.attentionMsg];
+		const flagged = flag === "needs-human" || flag === "stuck";
+		const own = typeof message === "string" && !!message.trim() && !isHandBackAttention(message) && message !== CLAIM_EXPIRED && message !== r.restore?.meta[META.attentionMsg];
+		if (flagged && own) return;
+		const raised = await env.work(job, ref, META.attention, flagged ? flag : "needs-human", cwd, issue);
+		await env.work(job, ref, META.attentionMsg, handBackAttention(nameOf(r), r.exited!), cwd, raised);
 	}
 
 	// The "exited without closing" note, a reply to the delegate's report. Kata tells the author of a reply's target, here the delegate
