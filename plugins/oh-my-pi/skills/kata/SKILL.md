@@ -4,7 +4,7 @@ description: Working with Kata issues in omp - what the plugin does with a subag
 metadata:
   type: Skill
   status: stable
-  generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:34:42Z" }
+  generated: { by: omp/claude-fable-5-2, at: "2026-12-07T14:07:43Z" }
 ---
 
 # Kata issues in omp
@@ -25,7 +25,9 @@ already covers search-before-create, claiming and closing; this guide does not r
 - **A failure or abort is a loud hand back.** The plugin posts the report and an exit note, labels the issue
   `needs-review`, notifies your inbox, and sets `work.attention` to `needs-human` with the hand-back sentence
   `Subagent <name> <outcome> without closing its issue; review its report and verification.` as
-  `work.attention_msg`. A question the worker set there itself is kept.
+  `work.attention_msg`. A question the worker set there itself is kept. On a Kata whose CLI and daemon have
+  `kata notify --no-replace` (after 0.24.0), the inbox notice is skipped when you already hold someone else's
+  request on that issue; the label and attention still mark the hand back.
 - **`Work no Kata issue.` on a line of its own makes a subagent untracked**, whatever refs its brief pastes: no
   binding, no refusal, nothing recorded on any issue, and the subagent may not create, claim, close, comment on or
   edit Kata issues. Inside a sentence, a `>` quote or a code fence it does not count. Never put that line in the
