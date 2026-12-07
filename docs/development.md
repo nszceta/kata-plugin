@@ -2,7 +2,7 @@
 type: Guide
 title: Developing kata-plugin
 description: How to work on kata-plugin, covering isolated test runs, the wording budget and required-rules checks, the source layout and vendored core, smoke tests against real omp, OpenCode and Claude Code, frontmatter for docs and skills, the changelog and releases.
-generated: { by: omp/claude-opus-5-5, at: "2026-12-04T16:40:00Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-07T03:51:57Z" }
 ---
 
 # Development

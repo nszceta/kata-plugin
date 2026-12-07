@@ -1171,9 +1171,7 @@ export function createDelegates(env: DelegatesEnv): Delegates {
 			if (event.archiveId && known.archiveId !== event.archiveId) { known.archiveId = event.archiveId; save(job, known); labelSession(known); }
 			return track(waking, event.id, env.serial(queued => wake(queued, event), job).catch(env.debug));
 		}
-		// A delegate that asked for no issue has nothing to resume: its next run starts a new record, which stays on no issue.
-		const r = fresh(known?.noIssue ? { ...event, untracked: true } : event);
-		if (known?.noIssue) r.noIssue = true;
+		const r = fresh(event);
 		save(job, r);
 		return track(assigning, r.id, env.serial(async queued => { if (undecided(r)) await assign(queued, r); }, job).catch(env.debug));
 	}

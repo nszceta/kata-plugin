@@ -530,8 +530,8 @@ test("a delegate whose text says to work no Kata issue reports on no issue it na
   await a.delegates.apply(a.started("no-issue", `Review ${first} and ${second}.\nWork no Kata issue.`), NO_JOB);
   await a.delegates.apply({ type: "reported", id: "no-issue", text: "Both look fine." }, NO_JOB);
   await a.delegates.apply({ type: "exited", id: "no-issue", outcome: "completed" }, NO_JOB);
-  // A follow-up whose text only asks for more stays on no issue.
-  await a.delegates.apply(a.started("no-issue", `Look at ${first} again.`), NO_JOB);
+  // A follow-up is decided from its own text: one that repeats the line stays on no issue.
+  await a.delegates.apply(a.started("no-issue", `Look at ${first} again.\nwork no Kata issue`), NO_JOB);
   await a.delegates.apply({ type: "reported", id: "no-issue", text: "Still fine." }, NO_JOB);
   await a.delegates.apply({ type: "exited", id: "no-issue", outcome: "completed" }, NO_JOB);
   await a.view();
