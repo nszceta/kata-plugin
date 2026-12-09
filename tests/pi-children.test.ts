@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { eventually, fakeAgentsview, later } from "./kata-fixture";
+import { daemonWhoami, eventually, fakeAgentsview, later } from "./kata-fixture";
 import { daemonUnavailable, siblingThrottle } from "./kata-errors";
 import { LIMITS } from "../core/limits";
 import { launchesPi } from "../plugins/pi/kata";
@@ -31,9 +31,12 @@ function leaveChild() { for (const key of ["KATA_TEAMMATE", "KATA_INBOX_USER", "
 
 for (const nativeOrder of ["native-first", "plugin-first"] as const) test(`a pi child's prompt carries no Kata contract or lead inbox from Kata's own adapter with ${nativeOrder}`, async () => {
   const leadAddress = process.env.KATA_INBOX_USER = `pi-builder/lead-${unique()}`;
+  // The lead follows its session inbox live: shut it down, or its follower outlives the test file.
+  let shutdown: (() => Promise<unknown>) | undefined;
   try {
     globalRegistry[nativeKey] = { adapters: new Map(), active: new Map() };
     const parent = await host({ nativeOrder, cwd: realpathSync(cwd) }); await parent.event("session_start", { reason: "startup" });
+    shutdown = () => parent.event("session_shutdown", { reason: "quit" });
     await parent.init(["Delegated native work", "Remaining lead work"]);
     await kata(["notify", await issue("lead inbox request"), "--to", leadAddress, "--message", "lead-only-request", "--json"]);
     asChild();
@@ -53,7 +56,7 @@ for (const nativeOrder of ["native-first", "plugin-first"] as const) test(`a pi 
       // Kata's adapter runs after the plugin's handler and writes what it writes: the documented limit.
       expect(sections.kata_contract).toBeDefined();
     }
-  } finally { leaveChild(); }
+  } finally { leaveChild(); await shutdown?.(); }
 });
 
 test("pi child named binding owns its issue and closes with its teammate", async () => {
@@ -228,6 +231,20 @@ test("a child prompt naming any open child issue by short id binds it", async ()
   leaveChild();
 });
 
+test("a child whose prompt marks one plan item and cites another ref is bound to the item and told the ref is context only", async () => {
+  const parent = await host(); await parent.event("session_start", { reason: "startup" });
+  const ref = await parent.init(["Implement context fixture", "Remaining lead work"]);
+  const item = (await show(ref)).children.find((c: any) => c.title === "Implement context fixture");
+  const background = `pitest#${await issue("Background for the context fixture")}`;
+  const child = await childOf();
+  const prompt: any = { prompt: `**Task:** \`pitest#${item.short_id}\`. Background: see ${background} for the history.`, systemPromptOptions: { sections: {} } };
+  await child.event("before_agent_start", prompt);
+  expect(delegateRecord(child).ref).toBe(`pitest#${item.short_id}`);
+  expect(prompt.systemPromptOptions.sections.kata_binding).toContain(`Context only: ${background}. Read them; do not claim, edit or close them.`);
+  expect((await show(background)).issue.metadata["pi.subagent_id"]).toBeUndefined();
+  leaveChild();
+});
+
 test("a child started by a custom-message run joins the plan task its message names", async () => {
   const parent = await host(); await parent.event("session_start", { reason: "startup" });
   const ref = await parent.init(["Delegated custom-run work", "Remaining lead work"]);
@@ -287,6 +304,32 @@ test("a child that matches no plan task or ticket is untracked: no issue, the un
   await probe.event("session_shutdown");
   expect((await show(ref)).children.map((c: any) => c.title).sort()).toEqual(["Implement probe fixture", "Write probe fixture tests"]);
   expect((await show(ref)).children.some((c: any) => c.metadata?.["pi.subagent_id"])).toBe(false);
+  leaveChild();
+});
+
+test("an untracked child's active tools lack todo, an assigned child's and a pi without the API keep it", async () => {
+  const parent = await host(); await parent.event("session_start", { reason: "startup" });
+  await parent.init(["Implement tools fixture", "Write tools fixture tests"]);
+  const tools = ["read", "bash", "todo"], marker = process.env.KATA_PI_PARENT!;
+  const untracked = await childOf({ activeTools: tools });
+  await untracked.event("before_agent_start", { prompt: "Reply with exactly: SUBAGENT-OK", systemPromptOptions: { sections: {} } });
+  expect(untracked.activeTools()).toEqual(["read", "bash"]);
+  await untracked.event("session_shutdown");
+  leaveChild();
+  asChild(marker);
+  const assigned = await host({ activeTools: tools }); await assigned.event("session_start", { reason: "startup" });
+  await assigned.event("before_agent_start", { prompt: "Implement tools fixture", systemPromptOptions: { sections: {} } });
+  expect(assigned.activeCalls).toEqual([]);
+  expect(assigned.activeTools()).toEqual(tools);
+  await assigned.event("session_shutdown");
+  leaveChild();
+  asChild(marker);
+  const bare = await host(); await bare.event("session_start", { reason: "startup" });
+  const prompt: any = { prompt: "Reply with exactly: SUBAGENT-OK", systemPromptOptions: { sections: {} } };
+  await bare.event("before_agent_start", prompt);
+  expect(prompt.systemPromptOptions.sections.kata_binding).toContain("you have no Kata issue");
+  expect((await bare.call({ op: "view" })).isError).toBe(true);
+  await bare.event("session_shutdown");
   leaveChild();
 });
 
@@ -369,8 +412,10 @@ test("a child that worked but left its plan task open hands it back for review",
 
 test("a child's hand-back notice goes to the lead's session inbox, which its marker carries, and the lead's plan marks the task", async () => {
   process.env.KATA_INBOX_USER = "pi-builder/lead";
+  let shutdown: (() => Promise<unknown>) | undefined;
   try {
     const parent = await host(); await parent.event("session_start", { reason: "startup" });
+    shutdown = () => parent.event("session_shutdown", { reason: "quit" });
     const ref = await parent.init(["Implement inbox handback", "Write inbox handback tests"]);
     expect(JSON.parse(process.env.KATA_PI_PARENT!).inbox).toBe("pi-builder/lead");
     const child = await childOf();
@@ -384,7 +429,7 @@ test("a child's hand-back notice goes to the lead's session inbox, which its mar
     expect((await kata(["inbox", "--for", "pi-builder", "--json"])).requests.some((r: any) => r.ref.endsWith(task.short_id))).toBe(false);
     const view = await parent.call({ op: "view" });
     expect(JSON.stringify(view)).toMatch(/Write inbox handback tests.*handed back by [^:]+: review its report/);
-  } finally { delete process.env.KATA_INBOX_USER; }
+  } finally { delete process.env.KATA_INBOX_USER; await shutdown?.(); }
 });
 
 test("a child that closed its plan task leaves it closed and returned to the lead, with no child marker", async () => {
@@ -444,6 +489,18 @@ test("a child keeps a teammate the lead chose for it", async () => {
   await child.event("before_agent_start", { prompt: "Chosen teammate fixture", systemPromptOptions: { sections: {} } });
   expect(delegateRecord(child).teammate).toBe("testwriter");
   expect(process.env.KATA_INBOX_USER).toBe("pi-builder/testwriter");
+  leaveChild();
+});
+
+test("pi child: KATA_INBOX_USER becomes <token-actor>/<teammate> when the daemon names another actor than the local one", async () => {
+  // Token identity mode: the daemon ignores the client's actor, and `kata status <ref>` reports the token's actor.
+  const status = (args: string[]) => args[0] === "status" ? { code: 0, stdout: JSON.stringify({ actor: "token-actor" }), stderr: "" } : undefined;
+  const parent = await host(); await parent.event("session_start", { reason: "startup" });
+  await parent.init(["Token actor fixture"]);
+  process.env.KATA_TEAMMATE = "tokenmate";
+  const child = await childOf({ before: status });
+  await child.event("before_agent_start", { prompt: "Token actor fixture", systemPromptOptions: { sections: {} } });
+  expect(process.env.KATA_INBOX_USER).toBe("token-actor/tokenmate");
   leaveChild();
 });
 
@@ -756,6 +813,12 @@ test("a pi child's Kata MCP create and comment run under its teammate, also nest
   const nested: any = { ref, body: "progress", idempotency_key: "k2", reply_to: "c:1", kind: "note" };
   await child.event("tool_call", { toolName: "mcp__kata__kata_comment", parentToolCallId: "outer", input: nested });
   expect(nested).toEqual({ ref, body: "progress", idempotency_key: "k2", reply_to: "c:1", kind: "note", teammate });
+  const notify: any = { ref, to: "boss", message: "done", teammate: "somebody-else" };
+  await child.event("tool_call", { toolName: "mcp__kata__kata_notify", parentToolCallId: "outer", input: notify });
+  expect(notify).toEqual({ ref, to: "boss", message: "done", teammate });
+  const clear: any = { ref, to: "boss", clear: true };
+  await child.event("tool_call", { toolName: "mcp__kata__kata_notify", input: clear });
+  expect(clear).toEqual({ ref, to: "boss", clear: true });
   for (const toolName of ["mcp__kata__kata_claim", "mcp__kata__kata_close"]) {
     const input: any = { ref, idempotency_key: "k3" };
     await child.event("tool_call", { toolName, input });
@@ -770,6 +833,8 @@ test("a pi child's create or comment is left as written when the tool pi lists f
   await parent.init(["Delegated schema work"]);
   const child = await childOf({ tools: [
     { name: "mcp__kata__kata_create", parameters: schema(["title", "idempotency_key"], ["teammate"]) },
+    { name: "mcp__kata__kata_notify", parameters: schema(["ref"], ["to", "message", "teammate"]) },
+    { name: "mcp__other__kata_notify", parameters: schema(["ref"], ["to", "message"]) },
     { name: "mcp__other__kata_create", parameters: schema(["title", "idempotency_key"], []) },
   ] });
   await child.event("before_agent_start", { prompt: "Complete Delegated schema work", systemPromptOptions: { sections: {} } });
@@ -780,6 +845,11 @@ test("a pi child's create or comment is left as written when the tool pi lists f
   const widget: any = { title: "Widget", idempotency_key: "k2" };
   await child.event("tool_call", { toolName: "mcp__other__kata_create", input: widget });
   expect(widget).toEqual({ title: "Widget", idempotency_key: "k2" });
+  const sent: any = { ref: "ab12", to: "boss", message: "m" }, otherSent: any = { ...sent };
+  await child.event("tool_call", { toolName: "mcp__kata__kata_notify", input: sent });
+  expect(sent).toEqual({ ref: "ab12", to: "boss", message: "m", teammate });
+  await child.event("tool_call", { toolName: "mcp__other__kata_notify", input: otherSent });
+  expect(otherSent).toEqual({ ref: "ab12", to: "boss", message: "m" });
   const unlisted: any = { title: "Widget", idempotency_key: "k3" };
   await child.event("tool_call", { toolName: "mcp__unlisted__kata_create", input: unlisted });
   expect(unlisted).toEqual({ title: "Widget", idempotency_key: "k3", teammate });
@@ -811,6 +881,11 @@ test("a pi child with no delegate record yet is blocked from a Kata MCP create, 
   expect(out.block).toBe(true);
   expect(out.reason).toContain("Kata child binding is unavailable");
   expect(input).toEqual({ title: "Too early", idempotency_key: "k1" });
+  const notify = { ref: "ab12", to: "boss", message: "m" };
+  const sent = await child.event("tool_call", { toolName: "mcp__kata__kata_notify", input: notify });
+  expect(sent.block).toBe(true);
+  expect(sent.reason).toContain("Kata child binding is unavailable");
+  expect(notify).toEqual({ ref: "ab12", to: "boss", message: "m" });
   leaveChild();
 });
 
@@ -937,6 +1012,9 @@ test("a lead refuses a pi-subagents call whose task names a plan item an earlier
   const refused = await lead.event("tool_call", { toolName: "subagent", toolCallId: "held-0", input: { agent: "worker", task: "Complete Held subagent task" } });
   expect(refused.block).toBe(true);
   expect(refused.reason).toContain("already delegated");
+  // A pi child's Kata task line makes no item, so the refusal does not offer one.
+  expect(refused.reason).toContain("Wait for the agent that holds it, or name another open item.");
+  expect(refused.reason).not.toContain("Kata task:");
   const parallel: any = { workflow: "parallel", args: { tasks: [{ agent: "a", task: "Complete Free subagent task" }, { agent: "b", task: "Complete Held subagent task" }] } };
   expect((await lead.event("tool_call", { toolName: "subagent", toolCallId: "held-2", input: parallel })).block).toBe(true);
   expect(parallel.options.extensionBindings["kata-pi/1"].sessionId).toBe(lead.sid);
@@ -1032,3 +1110,59 @@ test("a runner-shared child's every bash command carries its own identity, not t
   expect(run.command).not.toContain(leadPair[0]!);
   expect([process.env.KATA_TRANSCRIPT_SESSION_ID, process.env.KATA_TEAMMATE]).toEqual(leadPair);
 }));
+
+test("a pi lead with no KATA_INBOX_USER hands its children its derived session address, and the switch off leaves none", async () => {
+  delete process.env.KATA_PI_SESSION_INBOX;
+  let shutdown: (() => Promise<unknown>) | undefined;
+  try {
+    const parent = await host({ before: (args: string[]) => args[0] === "whoami" ? { code: 0, stdout: daemonWhoami("pi-builder"), stderr: "" } : undefined }); await parent.event("session_start", { reason: "startup" });
+    shutdown = () => parent.event("session_shutdown", { reason: "quit" });
+    await parent.init(["Implement derived inbox"]);
+    await eventually(async () => /^[^/]+\/pi-[a-z0-9._-]+-[a-z0-9]{1,6}$/.test(JSON.parse(process.env.KATA_PI_PARENT!).inbox ?? ""), true);
+  } finally { await shutdown?.(); process.env.KATA_PI_SESSION_INBOX = "0"; }
+  const off = await host(); await off.event("session_start", { reason: "startup" });
+  try {
+    await off.init(["Implement no derived inbox"]);
+    expect(JSON.parse(process.env.KATA_PI_PARENT!).inbox).toBeUndefined();
+  } finally { await off.event("session_shutdown", { reason: "quit" }); }
+});
+
+test("todo stays out of a child's tool list when the list left it out, and returns only where the plugin removed it", async () => {
+  const parent = await host(); await parent.event("session_start", { reason: "startup" });
+  await parent.init(["Implement omitted fixture", "Write omitted fixture tests"]);
+  const marker = process.env.KATA_PI_PARENT!;
+  const omitted = ["read", "bash"];
+  const assigned = await childOf({ activeTools: omitted });
+  await assigned.event("before_agent_start", { prompt: "Implement omitted fixture", systemPromptOptions: { sections: {} } });
+  expect(assigned.activeCalls).toEqual([]);
+  expect(assigned.activeTools()).toEqual(omitted);
+  await assigned.event("session_shutdown");
+  leaveChild();
+  // Untracked at its first run, then resumed with a record that has become assigned: the tool is not taken away again.
+  asChild(marker);
+  const first = await host({ activeTools: ["read", "bash", "todo"] }); await first.event("session_start", { reason: "startup" });
+  await first.event("before_agent_start", { prompt: "Survey the unrelated build system", systemPromptOptions: { sections: {} } });
+  expect(first.activeTools()).toEqual(["read", "bash"]);
+  const record = first.entries.filter((e: any) => e.customType === "io.kata.pi.delegate").at(-1).data;
+  Object.assign(record, { state: "started", text: "Write omitted fixture tests" });
+  await first.event("session_start", { reason: "resume" });
+  await first.event("before_agent_start", { prompt: "Write omitted fixture tests", systemPromptOptions: { sections: {} } });
+  expect(delegateRecord(first).state).toBe("assigned");
+  expect(first.activeTools()).toEqual(["read", "bash", "todo"]);
+  await first.event("session_shutdown");
+  leaveChild();
+});
+
+test("a child whose start Kata could not check keeps todo", async () => {
+  const parent = await host(); await parent.event("session_start", { reason: "startup" });
+  const ref = await parent.init(["Undecided fixture work"]);
+  let down = false, reads = 0;
+  const tools = ["read", "bash", "todo"];
+  const child = await childOf({ activeTools: tools, before: (a: string[]) => down && a[0] === "show" && a.includes(ref) && ++reads > 1 ? daemonUnavailable() : undefined });
+  down = true;
+  await child.event("before_agent_start", { prompt: "Survey the unrelated build system", systemPromptOptions: { sections: {} } });
+  expect(child.activeCalls).toEqual([]);
+  expect(child.activeTools()).toEqual(tools);
+  down = false;
+  leaveChild();
+});

@@ -1,3 +1,4 @@
+import { workflowDenial } from "../core/wording";
 import type { AgentInfo, AgentSpawnResult, EngineInterface, Hook, Next, ToolCallResult } from "claude-code";
 import { NO_JOB } from "../core/kata-cli";
 import { isUntracked, spawnText, teammateFor, type DelegateOutcome, type DelegateRecord } from "../core/delegates";
@@ -9,7 +10,8 @@ import { contextOf, todoAnswer, TODO_TOOL_NAME, waitFor, type Deferred, type Ent
 import type { Session } from "./host";
 import { enter, runtime } from "./lead";
 import { runChanged, runRewritten } from "./shell";
-import { mcpCarriesTeammate } from "../core/mcp";
+import { workflowNames } from "./workflow";
+import { mcpCarriesTeammate, mcpDoneClose } from "../core/mcp";
 import { NAMESPACE } from "./settings";
 
 // A record is made before the agent exists, because its assignment goes in the prompt: it is keyed by the spawn (its call id,
@@ -191,7 +193,11 @@ async function spawned($: EngineInterface, { rt, ctx }: Entered, e: Spawn, next:
 	const text = spawnText({ prompt: e.prompt, description: e.description, name: e.name });
 	if (!untracked) {
 		await waitFor($, rt, rt.core.tools.call(ctx, { startsChild: true }), await within(spend, ENGINE_MS));
-		const refusal = await waitFor($, rt, rt.core.delegates.reserve([text], id, NO_JOB), await within(spend, ENGINE_MS));
+		const refusal = await waitFor($, rt, rt.core.delegates.reserve([text], id, NO_JOB, e.workflow ? (e.workflow.runId || e.tool_use_id) : undefined), await within(spend, ENGINE_MS));
+		if (refusal && e.workflow) {
+			rt.core.todo.refused(ctx, { run: e.workflow.runId || e.tool_use_id || "", name: e.name || e.description || `agent ${e.workflow.agentIndex}`, reason: refusal });
+			return { deny: workflowDenial(refusal) };
+		}
 		if (refusal) return { deny: refusal };
 	}
 	const host = {
@@ -205,6 +211,9 @@ async function spawned($: EngineInterface, { rt, ctx }: Entered, e: Spawn, next:
 		parentAgentId: e.parentAgentId,
 		isTeammate: e.isTeammate,
 		call: id,
+		run: e.workflow ? (e.workflow.runId || e.tool_use_id) : undefined,
+		runAgent: e.workflow?.agentIndex,
+		itemPhase: e.workflow ? `Workflow: ${workflowNames.get(e.tool_use_id ?? "") ?? (e.workflow.runId || "run")}` : undefined,
 		dir: e.cwd,
 		untracked
 	};
@@ -234,7 +243,9 @@ async function spawned($: EngineInterface, { rt, ctx }: Entered, e: Spawn, next:
 	// A worktree agent works in a folder of its own, which only the engine's list says.
 	const rows = await agentRows($, rt, await within(spend, RETURN_MS));
 	const row = rows?.find(agent => agent.id === agentId);
-	const dir = row?.cwd ?? e.cwd;
+	// The engine lists an agent's cwd as the session's own when it was given none: only a folder other than the lead's is the delegate's own.
+	const { resolve } = rt.platform.path, listed = row?.cwd ?? e.cwd;
+	const dir = listed && resolve(rt.platform.cwd(), listed) === resolve(rt.platform.cwd()) ? undefined : listed;
 	await waitFor($, rt, rt.core.delegates.start({ ...host, sessionId: agentId, archiveId: archive, dir }, NO_JOB), await within(spend, RETURN_MS));
 	// A remote agent has no loop here, so nothing ends it or settles its task: the call said so (`isolation`), or the engine's list, which
 	// answered, has no row for the agent just spawned (an agent type that sets `isolation: remote` itself; the list never shows a Workflow's agents, so those are left to the call's `isolation`).
@@ -347,10 +358,31 @@ export const onDelegateCall: Hook<"tool.call"> = async ($, e, next) => {
 	if (e.agentId === undefined || e.tool === TODO_TOOL_NAME) return next(e);
 	const live = runtime();
 	live?.deciding.get(e.agentId)?.cancel();
+	const held = live && await heldClose($, live, e);
+	if (held !== undefined) return { deny: held };
 	const result = await delegateCall($, e, next);
 	if (live) noteBackground(live, e, result);
 	return live ? withInbox($, live, e.agentId, result) : result;
 };
+
+// A subagent's own done close of its item (`kata close <its item> --done`, alone in its command, or Kata's MCP `close`), checked before it runs: when the records show open child issues of the agents that share the item, the
+// call is denied and the core holds the close as written and runs it once Kata reports the children closed. A `--dry` close and a command with more in it than the close are not looked at.
+// Only a Workflow run's agents share an item, so only this host can have children to wait for.
+async function heldClose($: EngineInterface, rt: Runtime, e: Parameters<Hook<"tool.call">>[1]): Promise<string | undefined> {
+	if (e.agentId === undefined) return undefined;
+	try {
+		const found = await find($, e.agentId);
+		if (!found?.record?.binding || found.record.state !== "assigned") return undefined;
+		const closes = e.tool === "Bash" ? typeof e.command === "string" ? found.rt.core.shell.doneCloses(e.command, found.record.binding.workspace) : [] : [mcpDoneClose(e.tool, e)].flatMap(close => close ? [close] : []);
+		for (const close of closes) {
+			const line = found.rt.core.delegates.holdOwnClose(found.record.id, close, NO_JOB);
+			// The denied close is the agent's use of a tool: its exit is no idle one that rolls the item back.
+			if (line) { void found.rt.core.delegates.used(found.record.id, NO_JOB); return line; }
+		}
+	} catch (error) {
+		rt.debug(error);
+	}
+}
 
 // A delegate's own Kata inbox, after any of its tool results but `todo`: what changed since it last saw it (see `tools.inbox`).
 function withInbox($: EngineInterface, rt: Runtime, agentId: string, result: ToolCallResult): ToolCallResult {
@@ -403,7 +435,7 @@ async function delegateCall($: EngineInterface, e: Parameters<Hook<"tool.call">>
 		if (e.teammate === teammate) return next(e);
 		// Only `teammate` is added: `tool`, `tool_use_id` and `agentId` are the engine's, and a rewrite of any is refused.
 		const { tool, tool_use_id, agentId, ...input } = { ...e, teammate };
-		const exact = `Kata subagents create and comment under their own teammate. Call ${tool} again exactly like this: ${JSON.stringify(input)}`;
+		const exact = `Kata subagents create, comment and notify under their own teammate. Call ${tool} again exactly like this: ${JSON.stringify(input)}`;
 		return runChanged(next, { ...e, teammate }, exact, record !== undefined && session.autoMode.has(record.id));
 	}
 	const indirect = rt.core.shell.variableCommand(e.command);

@@ -7,7 +7,7 @@ import { createAsides } from "./asides";
 import { createKataCore, entryName, PROMPT_TAGS, TODO_SCHEMA, type Lead, type ShutdownReason } from "./kata-core";
 import { mcpCarriesTeammate } from "./mcp";
 import { delegateWhere } from "./kata-toml";
-import { DESCRIPTION } from "./wording";
+import { DESCRIPTION, TODO_WORDING } from "./wording";
 import type { ChildParent } from "./pi-child";
 import { NO_JOB } from "./kata-cli";
 import { debugTo, switchValue, transcriptEnv, type CoreEnvName, type Platform } from "./platform";
@@ -18,13 +18,15 @@ import { quote } from "./shell-lex";
 import { answerKataCommand, KATA_DESCRIPTION, kataCommand, MAIN_ONLY } from "./session-status";
 
 const NAMESPACE = "pi";
+// A pi child's `Kata task:` line makes no item (its core reads the lead's plan, not its own), so a refusal offers no such line.
+const PI_WORDING = { ...TODO_WORDING, ownItem: undefined };
 // The version `/kata status` reports; the package manifest's, which tests/packaging.test.ts keeps equal.
-const PLUGIN_VERSION = "3.4.0";
+const PLUGIN_VERSION = "3.6.0";
 const DELEGATE_ENTRY = entryName(NAMESPACE, "delegate");
 const SELF = fileURLToPath(import.meta.url);
 
 // pi also reads omp's names for the executable and the debug file; KATA_PI_LIVE_INBOX has no omp fallback.
-const ENV = { executable: ["KATA_PI_EXECUTABLE", "KATA_OMP_EXECUTABLE"], debug: ["KATA_PI_DEBUG", "KATA_OMP_DEBUG"], liveInbox: "KATA_PI_LIVE_INBOX" } as const;
+const ENV = { executable: ["KATA_PI_EXECUTABLE", "KATA_OMP_EXECUTABLE"], debug: ["KATA_PI_DEBUG", "KATA_OMP_DEBUG"], liveInbox: "KATA_PI_LIVE_INBOX", sessionInbox: "KATA_PI_SESSION_INBOX" } as const;
 const firstSet = (names: readonly string[]) => names.map(name => process.env[name]).find(Boolean);
 
 // Match the native adapter's capability/scope selection, including a project
@@ -172,7 +174,8 @@ export default async function piKata(pi: ExtensionAPI) {
 		allowUI: ctx => ctx.hasUI === true,
 		isMain: () => role.kind !== "child",
 		delegateStore: store,
-	}, { namespace: NAMESPACE, executable, executableVars: EXECUTABLE_VARS, explicitRef: () => childParent() ? undefined : explicit, debugFile: firstSet(ENV.debug), delegateHost: { alsoHeldBy: [delegateKeys("omp").subagent] } });
+	}, { namespace: NAMESPACE, executable, executableVars: EXECUTABLE_VARS, wording: PI_WORDING, explicitRef: () => childParent() ? undefined : explicit, debugFile: firstSet(ENV.debug), delegateHost: { alsoHeldBy: [delegateKeys("omp").subagent] },
+		sessionInbox: () => role.kind === "main" && !shared && switchValue(process.env[ENV.sessionInbox]) !== false ? "pi" : undefined });
 
 	let lead: Lead = { workspace: path.resolve(process.cwd()) };
 	// pi diffs the `kata_todo` section against the last one the conversation holds and appends a changed one. `placed`: the text
@@ -191,7 +194,7 @@ export default async function piKata(pi: ExtensionAPI) {
 			workspace: child ? current?.binding?.workspace || child.workspace : lead.workspace || path.resolve(ctx.cwd),
 			label: child ? current?.binding?.label || child.label : lead.label,
 			teammate: instanceEnv.get("KATA_TEAMMATE") || "",
-			inbox: isSessionAddress(instanceEnv.get("KATA_INBOX_USER") || "") ? instanceEnv.get("KATA_INBOX_USER") : undefined,
+			inbox: isSessionAddress(instanceEnv.get("KATA_INBOX_USER") || "") ? instanceEnv.get("KATA_INBOX_USER") : core.session.address(),
 			...(ctx.model ? { provider: ctx.model.provider, model: ctx.model.id, thinking: pi.getThinkingLevel?.() } : {}) };
 	}
 	function exportParent(ctx: ExtensionContext) {
@@ -226,6 +229,8 @@ export default async function piKata(pi: ExtensionAPI) {
 		const options = isRecord(p.options) ? p.options : (p.options = {});
 		const bindings = isRecord(options.extensionBindings) ? options.extensionBindings : (options.extensionBindings = {});
 		// pi-subagents takes plain JSON only: a field the marker leaves undefined (`inbox`, `via`, `model`) is refused, so it goes through JSON.
+		// A derive still in flight names the lead's address a moment from now: the children this call starts are handed it, not none.
+		if (main) { await core.session.inboxReady(); if (!ownMarker?.inbox) exportParent(ctx); }
 		bindings[BINDING] = JSON.parse(buildParent(ownMarker ?? parentMarker(ctx)));
 		const texts: string[] = [];
 		if (typeof p.agent === "string" && typeof p.task === "string") texts.push(spawnText({ prompt: p.task, description: typeof p.label === "string" ? p.label : undefined, name: p.agent }));
@@ -330,9 +335,27 @@ export default async function piKata(pi: ExtensionAPI) {
 		if (notice) return { content: [...event.content, { type: "text", text: notice }], structuredContent: event.structuredContent };
 	});
 
+	// An untracked child is only ever refused `todo`: leave it out of the tools pi declares to the model, and put it back, only when this
+	// plugin removed it, if the child's record later says otherwise. A pi without the active-tools API keeps the tool, and its refusal answers.
+	let removedTodo = false;
+	function syncTodoTool(ctx: ExtensionContext) {
+		try {
+			if (typeof pi.getActiveTools !== "function" || typeof pi.setActiveTools !== "function") return;
+			const active = pi.getActiveTools();
+			const has = active.includes("todo");
+			const offer = core.delegates.offersTodo(ctx);
+			if (has && !offer) { pi.setActiveTools(active.filter(name => name !== "todo")); removedTodo = true; }
+			else if (!has && offer && removedTodo) { pi.setActiveTools([...active, "todo"]); removedTodo = false; }
+		}
+		catch (error) { debug(`Kata could not change the active tools: ${String(error)}`); }
+	}
+
 	pi.on("before_agent_start", async (event, ctx) => {
 		const child = childParent();
-		if (child) await core.delegates.join(ctx, child, startingText(event));
+		if (child) {
+			await core.delegates.join(ctx, child, startingText(event));
+			syncTodoTool(ctx);
+		}
 		exportParent(ctx);
 		const native = nativeSupplies(ctx.cwd);
 		if (native) core.session.stopInbox();

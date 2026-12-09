@@ -19,6 +19,10 @@ export class KataError extends Error {
 	get code() { return this.info.code; }
 	get unusable() { return Boolean(this.info.notRun || this.info.killed || this.info.code === "daemon_unavailable" || this.info.exit === 7); }
 }
+// A call the host's deadline refused to start (`env.abandoned`): Kata never ran, so a caller treats it like an unreachable Kata and keeps what it holds saved.
+export class KataAbandoned extends KataError {
+	constructor() { super("kata call not started: the host's cleanup deadline has passed", { exit: -1, code: "abandoned", notRun: true }); }
+}
 export const isUnusable = (error: unknown) => error instanceof KataError && error.unusable;
 export const isKataCode = (error: unknown, code: string) => error instanceof KataError && error.code === code;
 
@@ -39,7 +43,7 @@ function meetsMinimum(version: string): boolean | undefined {
 
 type Project = { id: number; name: string };
 
-const READS = new Set(["show", "list", "status", "version", "agent-contract-hook", "inbox", "events", "audit"]);
+const READS = new Set(["show", "list", "status", "version", "agent-contract-hook", "inbox", "events", "audit", "whoami"]);
 export const isRead = (args: string[]) => READS.has(args[0]) || (args[0] === "projects" && args[1] === "list") || (args[0] === "agent-hook" && args[1] === "status");
 // Writes any runner on this thread made (the lead's core, a delegate's, another plugin copy's): each one ends every
 // operation's reuse of earlier reads. A Kata command an agent runs in its shell is another process, and an omp subagent on
@@ -104,6 +108,8 @@ export function createKata(env: {
 	// The session the registered-project list was read for: a new one reads it again.
 	session(): string | undefined;
 	debug(error: unknown): void;
+	// Asked before every call starts; true refuses it with KataAbandoned. A call already running is not interrupted.
+	abandoned?(): boolean;
 }): Kata {
 	let registered: { id?: string; list: Promise<Project[]> } | undefined;
 	async function operation<T>(from: Job, fn: (job: Job) => Promise<T>): Promise<T> {
@@ -141,6 +147,7 @@ export function createKata(env: {
 	}
 
 	async function call(job: Job, args: string[], cwd: string, timeout: number, childEnv?: Record<string, string>): Promise<string> {
+		if (env.abandoned?.()) throw new KataAbandoned();
 		let result: ExecResult;
 		try { result = await env.exec(env.executable, args, { cwd, timeout, ctx: job.ctx ?? env.ctx(), env: childEnv }); }
 		catch (error) {

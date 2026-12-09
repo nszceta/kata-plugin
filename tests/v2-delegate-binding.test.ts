@@ -104,10 +104,19 @@ test("a task prompt naming several tickets or plan items is blocked", async () =
   expect(await app.event("tool_call", { toolName: "task", toolCallId: "one-ticket", input: { task: `Do v2test#${a} only` } })).toBeUndefined();
 });
 
+test("a task prompt working one quoted plan item and citing a ticket is allowed; unmarked refs stay blocked with advice", async () => {
+  const app = host(); await app.event("session_start");
+  await app.init(["Implement widget", "Write gadget docs"]);
+  const [a, b] = [await issue("Ticket A"), await issue("Ticket B")];
+  expect(await app.event("tool_call", { toolName: "task", toolCallId: "one-plus-context", input: { task: `Do "Implement widget". Background only: v2test#${a}.` } })).toBeUndefined();
+  expect(await app.event("tool_call", { toolName: "task", toolCallId: "marked", input: { task: `task: v2test#${a}; see v2test#${b}` } })).toBeUndefined();
+  expect(await app.event("tool_call", { toolName: "task", toolCallId: "unmarked", input: { task: `Do v2test#${a} and v2test#${b}` } })).toMatchObject({ block: true, reason: expect.stringMatching(/"task: <ref>"/) });
+});
+
 test("a task prompt naming an unusable ticket is blocked", async () => {
   const app = host(); await app.event("session_start"); await app.init(["Implement widget"]);
   const blocked = async (text: string, id: string) => expect(await app.event("tool_call", { toolName: "task", toolCallId: id, input: { task: text } })).toMatchObject({ block: true });
-  await blocked("Do v2test#zzzz now", "unresolvable");
+  await blocked("task: v2test#zzzz", "unresolvable");
   const closed = await issue("Closed work"); await kata(["close", closed, "--done", "--message", message, "--test", "closed-fixture", "--json"]);
   await blocked(`Do v2test#${closed} now`, "closed");
   const foreign = await issue("Foreign work"); await kata(["claim", foreign, "--as", "someone-else", "--json"]);
@@ -122,13 +131,14 @@ test("a task prompt naming a ticket while Kata is unusable is not blocked", asyn
   expect(await app.event("tool_call", { toolName: "task", toolCallId: "kata-down", input: { task: `Do v2test#${named} now` } })).toBeUndefined();
 });
 
-test("a file anchor is plain text in a task prompt; a ref in a registered project must resolve", async () => {
+test("a file anchor is plain text in a task prompt; a missing ref is context unless marked as the task", async () => {
   const app = host(); await app.event("session_start"); await app.init(["Implement widget"]);
   const spawn = (text: string, id: string) => app.event("tool_call", { toolName: "task", toolCallId: id, input: { task: text } });
   expect(await spawn("Fix the link in README.md#tasks", "one-anchor")).toBeUndefined();
   expect(await spawn("Fix README.md#tasks and CHANGELOG.md#added", "two-anchors")).toBeUndefined();
   expect(await spawn("See ghostproject#zzzz for background", "unregistered-project")).toBeUndefined();
-  expect(await spawn("Do v2test#zzzz and README.md#tasks", "registered-missing")).toMatchObject({ block: true });
+  expect(await spawn("Do v2test#zzzz and README.md#tasks", "registered-missing")).toBeUndefined();
+  expect(await spawn("task: v2test#zzzz\nFix README.md#tasks", "registered-missing-marked")).toMatchObject({ block: true });
 });
 
 test("a local plan survives extension recreation through session entries", async () => {
@@ -666,7 +676,7 @@ test("a background task call keeps the ticket its spawn named reserved after its
   running = [{ id: "job-late", agentId: "late-ticket", type: "task", status: "running" }];
   await app.event("tool_call", { toolName: "task", toolCallId: "late-ticket", input });
   await app.event("tool_result", { toolName: "task", toolCallId: "late-ticket", isError: false, input, details: { async: { state: "running", jobId: "job-late", type: "task" }, progress: [{ id: "late-ticket" }] } });
-  expect(await app.event("tool_call", { toolName: "task", toolCallId: "late-ticket-again", input })).toMatchObject({ block: true, reason: expect.stringMatching(/already delegated/) });
+  expect(await app.event("tool_call", { toolName: "task", toolCallId: "late-ticket-again", input })).toMatchObject({ block: true, reason: expect.stringMatching(/already delegated.*"Kata task: <title>"/) });
   app.emit("task:subagent:lifecycle", { id: "late-ticket", status: "started", sessionFile: `${scratch}/late-ticket.jsonl`, parentToolCallId: "late-ticket", index: 0 });
   await eventually(() => issueBoundTo(`v2test#${ticket}`), "late-ticket");
   expect((await show(`v2test#${ticket}`)).issue.metadata["omp.subagent_id"]).toBe("late-ticket");
