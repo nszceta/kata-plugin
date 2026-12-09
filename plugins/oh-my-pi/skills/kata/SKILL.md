@@ -4,7 +4,7 @@ description: Working with Kata issues in omp - what the plugin does with a subag
 metadata:
   type: Skill
   status: stable
-  generated: { by: omp/claude-fable-5-2, at: "2026-12-07T14:07:43Z" }
+  generated: { by: omp/claude-opus-5-5, at: "2026-12-09T04:22:41Z" }
 ---
 
 # Kata issues in omp
@@ -18,7 +18,9 @@ already covers search-before-create, claiming and closing; this guide does not r
   rules its subagent must follow.
 - **One ref binds.** A brief that names one qualified ref `<project>#<short_id>` of a registered project binds its
   subagent to that issue: the plugin gives it the issue, a teammate of your actor, and its comment and close
-  commands. Two different refs refuse the spawn.
+  commands. A second issue's ref refuses the spawn unless the brief marks the one to work as `task: <ref>`; the
+  other refs are then context only, which the subagent is told to read and not claim, edit or close. An unmarked
+  ref Kata has no issue for is read as text.
 - **"leave the Kata issue open" is a quiet hand back.** A bound subagent whose brief contains that sentence leaves
   its issue open. When it completes, its teammate goes back to you, its report is posted only if it left no comment
   of its own, and the plugin adds no label and writes no attention.
@@ -35,10 +37,10 @@ already covers search-before-create, claiming and closing; this guide does not r
 
 ## Delegating an issue
 
-A worker brief names exactly one issue, the one to work, by its own ref. Describe any other issue (a sibling, the
-parent, a blocker) in words: its ref would be a second one. Repeating the one ref in commands is fine. Do not claim
-the issue first and do not tell the worker to claim it. Keep a delegated issue out of omp's `todo`. The brief
-contains the sentence "leave the Kata issue open" and tells the worker to:
+A worker brief works exactly one issue, named by its own ref. To cite another issue (a sibling, the parent, a
+blocker) by ref, write the worked one as `task: <ref>`; otherwise describe it in words. Repeating the one ref in
+commands is fine. Do not claim the issue first and do not tell the worker to claim it. Keep a delegated issue out
+of omp's `todo`. The brief contains the sentence "leave the Kata issue open" and tells the worker to:
 - follow the issue's body AND comments;
 - never edit the body or its Acceptance, but comment instead, because the review checks against the brief you wrote;
 - when the work is done and verified, comment what it changed and how it verified it, then as its last command run
